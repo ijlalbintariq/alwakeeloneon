@@ -67,7 +67,8 @@ for (const [name, Component, route] of [["legacy", Landing, "/"], ["preview", Pr
     const about = document.querySelector("#about")!;
     assert.ok(about);
     const content = about.textContent || "";
-    for (const value of ["235,749", "83,117", "5,887", "Stored judgment records", "Statutory catalogue sections", "Act catalogue entries"]) assert.ok(content.includes(value), value);
+    for (const value of ["682,715", "235,749", "83,117", "5,887", "Legal knowledge records", "Stored judgment records", "Statutory catalogue sections", "Act catalogue entries"]) assert.ok(content.includes(value), value);
+    assert.ok(content.includes("The judgment catalogue is included in the knowledge total"));
     assert.doesNotMatch(content, /Documents Indexed|Avg Response Time|<10s|Advocates\+/);
     assert.equal(about.querySelector("time")?.getAttribute("datetime"), "2026-12-04");
     assert.ok(about.querySelector('a[href="/mcp-info#coverage"]'));

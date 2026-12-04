@@ -37,6 +37,8 @@ export const MCP_REST_OPERATIONS = [
 /** Dated inventory, not a count of independently authenticated, distinct legal decisions. */
 export const MCP_COLLECTION_SNAPSHOT = {
   observedAt: "2026-12-04T14:32:07.033Z",
+  knowledgeRecords: 682715,
+  knowledgeRecordsObservedAt: "2026-12-04T15:32:09.042Z",
   judgmentRecords: 235749,
   activePrimaryJudgmentRecords: 212982,
   secondaryCaseLawEntries: 224799,

@@ -1260,10 +1260,10 @@ export default function PreviewLanding() {
           </p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mt-12">
             {[
+              { num: inventory.knowledgeRecords.toLocaleString("en-US"), label: "Legal knowledge records" },
               { num: inventory.judgmentRecords.toLocaleString("en-US"), label: "Stored judgment records" },
               { num: inventory.statutoryCatalogueSections.toLocaleString("en-US"), label: "Statutory catalogue sections" },
               { num: inventory.actCatalogueEntries.toLocaleString("en-US"), label: "Act catalogue entries" },
-              { num: String(CORE_FEATURES.length), label: "Core features listed" },
             ].map((stat, i) => (
               <div
                 key={i}
@@ -1280,6 +1280,7 @@ export default function PreviewLanding() {
           </div>
           <p className="mt-5 text-xs text-muted-foreground">
             Collection snapshot: <time dateTime={MCP_INFO_DATE}>{new Date(`${MCP_INFO_DATE}T00:00:00Z`).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" })}</time>.
+            {" "}The judgment catalogue is included in the knowledge total. Collections can overlap.
             {" "}<a href="/mcp-info#coverage" className="text-[#105B38] underline">See what these counts cover.</a>
           </p>
         </div>

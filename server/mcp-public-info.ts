@@ -11,6 +11,7 @@ const number = (value: number) => value.toLocaleString("en-US");
 /** Static public reference: readable without login, cookies, JavaScript or a database request. */
 export function renderMcpPublicInfo(): string {
   const inventory = [
+    ["Legal knowledge records across collections (platform aggregate)", counts.knowledgeRecords],
     ["Stored records in the primary judgment catalogue", counts.judgmentRecords],
     ["Active primary judgment records (subset of the above)", counts.activePrimaryJudgmentRecords],
     ["Secondary case-law entries (may overlap the judgment catalogue)", counts.secondaryCaseLawEntries],
@@ -43,10 +44,11 @@ export function renderMcpPublicInfo(): string {
 <div class="table"><table><caption>Tools registered in the deployed MCP server</caption><thead><tr><th scope="col">Tool</th><th scope="col">Group</th><th scope="col">Purpose</th></tr></thead><tbody>
 ${MCP_PUBLIC_TOOLS.map(tool => `<tr><th scope="row"><code>${tool.name}</code></th><td>${tool.group}</td><td>${escapeHtml(tool.description)}</td></tr>`).join("\n")}
 </tbody></table></div><p>Search results and citation relationships are research aids, not independent proof of a judgment's authenticity, legal holding or current treatment.</p></section>
-<section id="coverage"><h2>Dated collection inventory</h2><p>Snapshot: <time datetime="${counts.observedAt}">4 December 2026, 14:32 UTC</time>. These are separate collections and overlapping subsets, not additive counts of distinct judgments.</p>
+<section id="coverage"><h2>Dated collection inventory</h2><p>Catalogue snapshot: <time datetime="${counts.observedAt}">4 December 2026, 14:32 UTC</time>. Platform aggregate checked: <time datetime="${counts.knowledgeRecordsObservedAt}">${escapeHtml(new Date(counts.knowledgeRecordsObservedAt).toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short", timeZone: "UTC" }))} UTC</time>. These are separate collections and overlapping subsets, not additive counts of distinct judgments.</p>
 <div class="table"><table><caption>Observed inventory and its scope</caption><thead><tr><th scope="col">Collection</th><th scope="col">Records</th></tr></thead><tbody>
 ${inventory.map(([label, value]) => `<tr><th scope="row">${escapeHtml(label)}</th><td>${number(value)}</td></tr>`).join("\n")}
 </tbody></table></div>
+<p><strong>${number(counts.knowledgeRecords)} is the platform-wide legal knowledge record count; ${number(counts.judgmentRecords)} is the primary judgment catalogue within it.</strong> The aggregate sums records from imported legal knowledge, admin-curated legal knowledge, secondary case-law entries, statute documents and the primary judgment catalogue. It is not a count of distinct judgments or unique source files. Do not add the primary judgment count to that aggregate; the statutory section and catalogue figures use different units too.</p>
 <p>The judgment, case-law and structured-statute figures were counted in a read-only production database audit. The Acts catalogue contains <strong>83,117 statutory sections across 5,887 catalogue entries</strong>, checked by summing its section counts and counting its unique catalogue IDs. “83,117 statutes” should not be interpreted as 83,117 separate Acts.</p>
 <p class="note">The primary catalogue and secondary case-law index can overlap. No deduplicated total across all indexes is asserted here. Active records are not all guaranteed to be returned: identity checks, record availability, permissions and query relevance still apply. Inventory counts do not certify source authenticity or current law. This dated snapshot is not a live counter.</p></section>
 <footer><a href="/preview/mcp">Client setup guide</a> · <a href="/.well-known/mcp/server-card.json">Machine-readable server card</a> · <a href="mailto:support@alwakeelo.com">support@alwakeelo.com</a></footer>

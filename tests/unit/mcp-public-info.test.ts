@@ -40,6 +40,8 @@ test("the public reference has dated, linkable answers without authentication or
   assert.equal($("#connection a").first().text(), "Open Al Wakeelo in ChatGPT");
   assert.equal($("#tools tbody tr").length, MCP_PUBLIC_TOOLS.length);
   assert.ok($("#coverage").text().includes("235,749"));
+  assert.ok($("#coverage").text().includes("682,715"));
+  assert.ok($("#coverage").text().includes("Do not add the primary judgment count to that aggregate"));
   assert.ok($("#coverage").text().includes("may overlap"));
   assert.ok($("#coverage").text().includes("not all guaranteed to be returned"));
   assert.equal($("script").length, 0);
