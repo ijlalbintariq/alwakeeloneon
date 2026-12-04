@@ -68,6 +68,7 @@ export const PRICING_PLANS: PlanTier[] = [
     keyFeatures: [
       "5 AI Actions per month",
       "Standard AI model access",
+      "Personal MCP/API key; existing trial limits apply",
       "Full 83,117 Pakistani Statutes & 5,887 Acts access",
       "Limitation Act Schedule calculator",
       "Up to 5 case file uploads (50 pages PDF chat)",
@@ -87,6 +88,7 @@ export const PRICING_PLANS: PlanTier[] = [
     keyFeatures: [
       "120 AI Actions per month",
       "Standard AI model (8,192 tokens/request)",
+      "MCP/API access within your plan limits",
       "Pakistani Supreme Court & High Court case law",
       "Court Fee Calculator across 5 provinces",
       "Up to 30 case uploads (250 pages PDF chat)",
@@ -109,6 +111,7 @@ export const PRICING_PLANS: PlanTier[] = [
     keyFeatures: [
       "350 AI Actions per month",
       "Standard + Turbo AI models (8,192 tokens)",
+      "MCP/API access within your plan limits",
       "Pinpoint Citation Reader & Overruled badging",
       "Interactive Precedent Network Citation Graph",
       "6-Pillar Procedural Compliance (O.7 R.11 CPC)",
@@ -335,11 +338,11 @@ const FEATURE_MATRIX: FeatureMatrixRow[] = [
   {
     name: "Claude & ChatGPT MCP Server Integration",
     category: "Integrations & Document Vault",
-    starter: false,
-    standard: false,
-    pro: false,
+    starter: "Included; trial limits apply",
+    standard: true,
+    pro: true,
     chamber: true,
-    enterprise: "Full API & Webhooks",
+    enterprise: true,
   },
 
   // 4. Chamber Collaboration & Security

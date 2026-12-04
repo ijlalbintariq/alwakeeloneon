@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
+import { MCP_ENDPOINT } from "@shared/mcp-public-info";
 import {
   User as UserIcon,
   Mail,
@@ -70,7 +71,7 @@ export const PreviewSettings: React.FC = () => {
   const [lastName, setLastName] = useState("");
   const [designation, setDesignation] = useState(() => typeof window !== "undefined" ? (window.localStorage.getItem("alwakeelo_user_designation") || "Legal Professional") : "Legal Professional");
 
-  const [newKeyName, setNewKeyName] = useState("");
+  const [newKeyName, setNewKeyName] = useState("My MCP integration");
   const [generatedKey, setGeneratedKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -129,7 +130,7 @@ export const PreviewSettings: React.FC = () => {
 
   const handleCopyUrl = () => {
     if (generatedKey) {
-      const fullUrl = `https://alwakeelo.com/api/mcp?token=${generatedKey}`;
+      const fullUrl = `${MCP_ENDPOINT}?token=${generatedKey}`;
       navigator.clipboard.writeText(fullUrl);
       setCopiedUrl(true);
       setTimeout(() => setCopiedUrl(false), 2000);
@@ -650,7 +651,7 @@ export const PreviewSettings: React.FC = () => {
                 </span>
                 <div className="flex items-center gap-2">
                   <code className="flex-1 p-2 rounded-lg bg-white dark:bg-[#131E2E] border border-emerald-300 dark:border-emerald-500/30 font-mono text-xs text-[#0F172A] dark:text-[#F8FAFC] select-all truncate">
-                    {`${typeof window !== 'undefined' ? window.location.origin : 'https://alwakeelo.com'}/api/mcp?token=${generatedKey}`}
+                    {`${MCP_ENDPOINT}?token=${generatedKey}`}
                   </code>
                   <Button
                     type="button"
@@ -667,9 +668,15 @@ export const PreviewSettings: React.FC = () => {
             </div>
           )}
 
+          <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+            API keys are available on all plans, including Free Starter. Existing account and tool usage limits apply. Enter an integration name to enable the button.
+            {" "}<a href="/mcp-info#plans" className="text-[#105B38] underline">Access details</a>
+          </p>
           {/* Key Generator Form */}
+          <label htmlFor="mcp-integration-name" className="text-xs font-bold text-[#64748B] dark:text-[#94A3B8]">Integration name (required)</label>
           <div className="flex gap-3">
             <Input
+              id="mcp-integration-name"
               placeholder="Integration Name (e.g. Claude Desktop Chamber Machine)"
               value={newKeyName}
               onChange={(e) => setNewKeyName(e.target.value)}
@@ -688,7 +695,7 @@ export const PreviewSettings: React.FC = () => {
 
           {/* Active Keys Table */}
           <div className="space-y-3 pt-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[#94A3B8] dark:text-[#475569]">Active Chamber Keys</h3>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#94A3B8] dark:text-[#475569]">Your API Keys</h3>
             {apiKeysLoading ? (
               <div className="py-6 text-center">
                 <Loader2 className="w-5 h-5 animate-spin text-[#105B38] mx-auto" />

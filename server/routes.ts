@@ -1,4 +1,6 @@
 import { reviewOutputQuality } from "./output-quality";
+import { renderMcpPublicInfo } from "./mcp-public-info";
+import { MCP_COLLECTION_SNAPSHOT, MCP_INFO_URL, MCP_PUBLIC_TOOLS } from "../shared/mcp-public-info";
 import type { QualityAssessment } from "../shared/quality-assessment";
 import { memorySafeConcurrency, readMemorySnapshot } from "./memory-guard";
 import { countWords } from "./text-memory";
@@ -8309,17 +8311,26 @@ app.post("/api/admin/blogs/generate", async (req: any, res) => {
   const MCP_SERVER_CARD = {
     name: "alwakeelo",
     displayName: "AL WAKEELO",
-    description: "Complete Pakistani Legal Assistant — searches 600,000+ Supreme Court & High Court judgments, statutory provisions, drafts court petitions and commercial contracts, and manages lawyer case files and diaries.",
+    description: "Pakistani legal research, statutory provisions, drafting, case files and court diary tools. See the dated integration reference for plans and collection counts.",
     version: "2.0.0",
     url: "https://www.alwakeelo.com/api/mcp",
     transport: "streamable-http",
-    toolsCount: 19,
+    toolsCount: MCP_PUBLIC_TOOLS.length,
+    documentationUrl: MCP_INFO_URL,
+    apiKeyPlans: ["free", "standard", "pro", "chamber", "enterprise"],
+    tools: MCP_PUBLIC_TOOLS.map(({ name }) => name),
+    collectionSnapshot: MCP_COLLECTION_SNAPSHOT,
     website: "https://www.alwakeelo.com",
     oauth: OAUTH_METADATA,
   };
 
   app.get(["/.well-known/mcp/server-card.json", "/.well-known/mcp.json"], (req, res) => {
     res.json(MCP_SERVER_CARD);
+  });
+
+  app.get("/mcp-info", (_req, res) => {
+    res.set("Cache-Control", "public, max-age=300");
+    res.type("html").send(renderMcpPublicInfo());
   });
 
   // ── AI Discovery Endpoints (GEO Optimization) ──────────────────────────
@@ -24620,7 +24631,7 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
     },
     servers: [
       {
-        url: "https://alwakeelo.com"
+        url: "https://www.alwakeelo.com"
       }
     ],
     paths: {

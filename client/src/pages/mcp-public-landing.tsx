@@ -19,12 +19,13 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
+import { MCP_INFO_URL, MCP_PUBLIC_TOOLS } from "@shared/mcp-public-info";
 
 export default function McpPublicLandingPage() {
   useDocumentHead({
     title: "AI Integration (MCP) | AL WAKEELO - Pakistan's AI Legal Assistant",
-    description: "Connect AL WAKEELO's massive Pakistani legal RAG database directly to Claude Connectors, ChatGPT Custom Actions, or Gemini Spark.",
-    path: "/mcp",
+    description: "Al Wakeelo MCP access on all plans, connection instructions, full tool list and dated collection inventory.",
+    path: "/mcp-info",
   });
 
   const { user } = useAuth();
@@ -46,7 +47,7 @@ export default function McpPublicLandingPage() {
       "args": [
         "-y",
         "mcp-remote",
-        "https://alwakeelo.com/api/mcp?token=YOUR_API_KEY"
+        "https://www.alwakeelo.com/api/mcp?token=YOUR_API_KEY"
       ]
     }
   }
@@ -66,8 +67,11 @@ export default function McpPublicLandingPage() {
           <span className="text-primary italic">directly to your own AI App</span>
         </h1>
         <p className="text-sm md:text-base text-muted-foreground max-w-2xl mx-auto leading-relaxed">
-          Model Context Protocol (MCP) is the universal bridge for AI. Use AL WAKEELO MCP to query 600,000+ Pakistani judgments and statutory acts directly inside Claude, ChatGPT, or Google Gemini.
+          Connect a compatible AI client to Al Wakeelo's Pakistani legal research and account tools through MCP.
         </p>
+        <a href={MCP_INFO_URL} className="inline-block text-sm text-primary underline">
+          Public reference: plans, all {MCP_PUBLIC_TOOLS.length} tools and collection counts dated 4 December 2026
+        </a>
       </section>
 
       {/* CTA Box to get API Key */}
@@ -76,7 +80,7 @@ export default function McpPublicLandingPage() {
           Generate Your AL WAKEELO API Key to Connect
         </h2>
         <p className="text-xs md:text-sm text-muted-foreground max-w-xl mx-auto">
-          To connect your AI application to our database, you will need a secure integration token. Create a free account or log in to generate your API key instantly.
+          Personal MCP keys and API access are available on Free Starter, Standard, Pro, Chamber and Enterprise, subject to existing usage limits. In Settings, enter an integration name to enable Generate API Key. A Chamber upgrade is not required.
         </p>
         <div className="flex justify-center gap-3">
           {user ? (
@@ -117,11 +121,11 @@ export default function McpPublicLandingPage() {
           </TabsTrigger>
           <TabsTrigger value="chatgpt" className="text-xs md:text-sm flex items-center gap-2">
             <Compass size={14} />
-            ChatGPT Plugin
+            ChatGPT / MCP
           </TabsTrigger>
           <TabsTrigger value="gemini" className="text-xs md:text-sm flex items-center gap-2">
             <Terminal size={14} />
-            Gemini Spark
+            Other clients
           </TabsTrigger>
         </TabsList>
 
@@ -151,7 +155,7 @@ export default function McpPublicLandingPage() {
                   <li>
                     Paste your AL WAKEELO URL (containing your secure token):
                     <div className="flex items-center gap-1.5 mt-1.5 bg-background border rounded px-2 py-1 font-mono text-[10px] text-foreground truncate select-all">
-                      <span>https://alwakeelo.com/api/mcp?token=YOUR_API_KEY</span>
+                      <span>https://www.alwakeelo.com/api/mcp?token=YOUR_API_KEY</span>
                     </div>
                   </li>
                   <li>
@@ -209,18 +213,18 @@ export default function McpPublicLandingPage() {
                 <Compass size={16} />
               </div>
               <div className="flex items-center gap-2">
-                <CardTitle className="text-base font-bold">Official ChatGPT Plugin Integration</CardTitle>
-                <span className="px-2 py-0.5 text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 rounded-full">Official Plugin</span>
+                <CardTitle className="text-base font-bold">Remote MCP Integration</CardTitle>
+                <span className="px-2 py-0.5 text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 rounded-full">Remote MCP</span>
               </div>
-              <CardDescription className="text-xs">Connect AL WAKEELO's official plugin directly inside ChatGPT.</CardDescription>
+              <CardDescription className="text-xs">Connect through your client's supported remote MCP connector settings.</CardDescription>
             </CardHeader>
             <CardContent className="px-5 pb-5 space-y-4 text-xs text-muted-foreground leading-relaxed">
               <div className="p-3 rounded-xl bg-background border border-border/60 space-y-1">
                 <span className="text-[10.5px] font-bold text-foreground block">Official Integration URL:</span>
                 <div className="flex items-center justify-between gap-2 bg-muted/50 p-2 rounded-lg font-mono text-[10.5px] text-primary select-all">
-                  <span>https://www.alwakeelo.com/mcp</span>
+                  <span>https://www.alwakeelo.com/api/mcp</span>
                   <Button 
-                    onClick={() => handleCopy("https://www.alwakeelo.com/mcp", "chatgpt-url")} 
+                    onClick={() => handleCopy("https://www.alwakeelo.com/api/mcp", "chatgpt-url")}
                     size="sm" 
                     variant="ghost" 
                     className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
@@ -231,24 +235,10 @@ export default function McpPublicLandingPage() {
               </div>
 
               <ol className="list-decimal list-inside space-y-3 pl-1">
-                <li>
-                  Open <a href="https://chatgpt.com" target="_blank" rel="noreferrer" className="text-primary hover:underline inline-flex items-center gap-0.5">chatgpt.com <ExternalLink size={10} /></a> and log in to your account.
-                </li>
-                <li>
-                  Go to **Settings** → **Apps & Plugins** (or click **Explore GPTs / Plugins**).
-                </li>
-                <li>
-                  Search for **"AL WAKEELO"** in the plugin search bar.
-                </li>
-                <li>
-                  Click **Connect / Install** on the official AL WAKEELO plugin. Complete the quick OAuth login authorization if prompted.
-                </li>
-                <li>
-                  Start a conversation in ChatGPT, type <kbd className="px-1.5 py-0.5 bg-muted rounded border text-[10px] font-bold text-foreground">@</kbd> in the chat box, and select **AL WAKEELO**.
-                </li>
-                <li>
-                  You can now ask ChatGPT to search 600,000+ judgments, draft legal petitions, or manage your court diary directly!
-                </li>
+                <li>Use an AI client or workspace that supports a custom remote MCP connection.</li>
+                <li>Add the endpoint above in that client's connector configuration. Menus and availability depend on the client and workspace.</li>
+                <li>Use the advertised OAuth flow, or supply your personal API key when the client supports token authentication.</li>
+                <li>For HTTP API / action integrations, use the public <a href="https://www.alwakeelo.com/api/mcp/openapi.json" className="text-primary underline">OpenAPI schema</a>. It is distinct from the MCP transport.</li>
               </ol>
             </CardContent>
           </Card>
@@ -257,34 +247,34 @@ export default function McpPublicLandingPage() {
         {/* GEMINI CONTENT */}
         <TabsContent value="gemini" className="space-y-6 outline-none">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Gemini Spark */}
+            {/* Other clients */}
             <Card className="preview-surface rounded-2xl border-[hsl(var(--preview-border))]">
               <CardHeader className="p-5 pb-3">
                 <div className="h-8 w-8 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center mb-2">
                   <Compass size={16} />
                 </div>
-                <CardTitle className="text-base font-bold">Gemini Spark (Connected Apps)</CardTitle>
-                <CardDescription className="text-xs">Connect your RAG database directly to Workspace Gemini.</CardDescription>
+                <CardTitle className="text-base font-bold">Other Remote MCP Clients</CardTitle>
+                <CardDescription className="text-xs">Configure a compatible client using its remote MCP settings.</CardDescription>
               </CardHeader>
               <CardContent className="px-5 pb-5 space-y-4 text-xs text-muted-foreground leading-relaxed">
                 <ol className="list-decimal list-inside space-y-2.5">
                   <li>
-                    Open your **Gemini Spark** administration panel or workspace app.
+                    Open the remote MCP / connector settings supported by your AI client.
                   </li>
                   <li>
-                    Navigate to **App Settings** → **Connected Data Stores** / **Integrations**.
+                    Create a remote Streamable HTTP connection.
                   </li>
                   <li>
-                    Click **Add Connector** and choose **Custom MCP Server**.
+                    Authenticate with your personal key or the advertised OAuth flow, as supported by the client.
                   </li>
                   <li>
                     Paste your AL WAKEELO URL:
                     <div className="flex items-center gap-1.5 mt-1.5 bg-background border rounded px-2 py-1 font-mono text-[10px] text-foreground truncate select-all">
-                      <span>https://alwakeelo.com/api/mcp?token=YOUR_API_KEY</span>
+                      <span>https://www.alwakeelo.com/api/mcp?token=YOUR_API_KEY</span>
                     </div>
                   </li>
                   <li>
-                    Save changes. The AL WAKEELO workspace tool will now handle legal research tasks automatically.
+                    Save the connection and confirm that the client can list the registered tools before starting a research request.
                   </li>
                 </ol>
               </CardContent>
@@ -319,13 +309,13 @@ export default function McpPublicLandingPage() {
     "args": [
       "-y",
       "mcp-remote",
-      "https://alwakeelo.com/api/mcp?token=YOUR_API_KEY"
+      "https://www.alwakeelo.com/api/mcp?token=YOUR_API_KEY"
     ]
   }
 }`}
                   </pre>
                   <Button 
-                    onClick={() => handleCopy(`"mcpServers": {\n  "alwakeelo": {\n    "command": "npx",\n    "args": [\n      "-y",\n      "mcp-remote",\n      "https://alwakeelo.com/api/mcp?token=YOUR_API_KEY"\n    ]\n  }\n}`, "gemini-cli")} 
+                    onClick={() => handleCopy(`"mcpServers": {\n  "alwakeelo": {\n    "command": "npx",\n    "args": [\n      "-y",\n      "mcp-remote",\n      "https://www.alwakeelo.com/api/mcp?token=YOUR_API_KEY"\n    ]\n  }\n}`, "gemini-cli")}
                     size="sm" 
                     variant="outline" 
                     className="absolute right-2 top-2 h-7 w-7 p-0"
@@ -344,35 +334,17 @@ export default function McpPublicLandingPage() {
         <CardHeader className="p-5 pb-3 flex flex-row items-center gap-2">
           <BookOpen size={16} className="text-primary" />
           <div>
-            <CardTitle className="text-base font-bold">Registered Legal Search Tools</CardTitle>
-            <CardDescription className="text-xs">Once connected, the AI will gain access to these 4 native search pipelines.</CardDescription>
+            <CardTitle className="text-base font-bold">Registered MCP Tools ({MCP_PUBLIC_TOOLS.length})</CardTitle>
+            <CardDescription className="text-xs">Research, drafting and account tools. Availability follows account permissions and existing usage limits.</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="px-5 pb-5 grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-3 bg-background border rounded-xl space-y-1">
-            <code className="text-primary font-bold font-mono text-[10px]">search_case_law</code>
-            <p className="text-[10.5px] text-muted-foreground leading-normal">
-              Searches 600,000+ judgments with our full hybrid pipeline (Voyage Law-2 embeddings, reranker, and court level boosts).
-            </p>
-          </div>
-          <div className="p-3 bg-background border rounded-xl space-y-1">
-            <code className="text-primary font-bold font-mono text-[10px]">search_statutes</code>
-            <p className="text-[10.5px] text-muted-foreground leading-normal">
-              Queries Pakistan statutes and act sections (PPC, CPC, etc.) matching exact legal taxonomies.
-            </p>
-          </div>
-          <div className="p-3 bg-background border rounded-xl space-y-1">
-            <code className="text-primary font-bold font-mono text-[10px]">get_judgment</code>
-            <p className="text-[10.5px] text-muted-foreground leading-normal">
-              Fetches full text and court headnotes of a specific judgment by its UUID.
-            </p>
-          </div>
-          <div className="p-3 bg-background border rounded-xl space-y-1">
-            <code className="text-primary font-bold font-mono text-[10px]">legal_research</code>
-            <p className="text-[10.5px] text-muted-foreground leading-normal">
-              Executes a deep multi-stage RAG query that analyzes the intent of your scenario and gathers fully cited legal context.
-            </p>
-          </div>
+          {MCP_PUBLIC_TOOLS.map(tool => (
+            <div key={tool.name} className="p-3 bg-background border rounded-xl space-y-1">
+              <code className="text-primary font-bold font-mono text-[10px]">{tool.name}</code>
+              <p className="text-[10.5px] text-muted-foreground leading-normal">{tool.description}</p>
+            </div>
+          ))}
         </CardContent>
       </Card>
     </div>
