@@ -1,5 +1,5 @@
 import {
-  MCP_ACCESS_PLANS, MCP_COLLECTION_SNAPSHOT as counts, MCP_ENDPOINT,
+  MCP_ACCESS_PLANS, MCP_CHATGPT_APP_URL, MCP_COLLECTION_SNAPSHOT as counts, MCP_ENDPOINT,
   MCP_INFO_DATE, MCP_INFO_URL, MCP_OPENAPI_URL, MCP_PUBLIC_TOOLS, MCP_REST_OPERATIONS,
 } from "../shared/mcp-public-info";
 
@@ -32,6 +32,7 @@ export function renderMcpPublicInfo(): string {
 <p>Keys do not grant unlimited usage or additional account permissions. MCP and HTTP API operations use the existing account and feature limits shared with the app. Free trial allowances do not reset monthly. Paid account limits follow the current subscription. See <a href="/pricing">pricing</a> and the account's usage display.</p>
 <p>Account-owned case files, notes, diary and upload operations require the relevant account access. The list below includes tools that read information and tools that create or update account data.</p></section>
 <section id="connection"><h2>Which address should an integration catalogue publish?</h2>
+<p>ChatGPT app: <a href="${MCP_CHATGPT_APP_URL}" target="_blank" rel="noopener noreferrer">Open Al Wakeelo in ChatGPT</a>.</p>
 <p>Canonical remote MCP endpoint, using Streamable HTTP:</p><pre><code>${MCP_ENDPOINT}</code></pre>
 <p>Authenticate with <code>Authorization: Bearer &lt;key&gt;</code>. For clients configured through a token-bearing URL, this form is supported:</p>
 <pre><code>${MCP_ENDPOINT}?token=&lt;key&gt;</code></pre>

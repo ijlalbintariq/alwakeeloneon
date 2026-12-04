@@ -1,4 +1,5 @@
 import { CaseLawResearchGuide } from "@shared/case-law-research";
+import { MCP_COLLECTION_SNAPSHOT as inventory, MCP_INFO_DATE } from "@shared/mcp-public-info";
 import { useMemo, useState } from "react";
 import {
   ArrowRight,
@@ -28,7 +29,6 @@ import {
   Download,
 } from "lucide-react";
 import { useLocation } from "wouter";
-import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useDocumentHead } from "@/hooks/use-document-head";
 import { useTheme } from "@/hooks/use-theme";
@@ -240,21 +240,7 @@ export default function PreviewLanding() {
     []
   );
 
-  const { data: platformMetrics } = useQuery<{
-    legalDocuments: number;
-    updatedAt: string;
-  }>({
-    queryKey: ["/api/public/platform-metrics"],
-    refetchInterval: 30000,
-    staleTime: 10000,
-  });
-
   const ctaTarget = user ? "/preview/dashboard" : "/preview/auth";
-  const legalDocumentsCount = Math.max(0, Number(platformMetrics?.legalDocuments || 0));
-  const legalDocumentsLabel =
-    legalDocumentsCount > 0
-      ? new Intl.NumberFormat("en-US").format(legalDocumentsCount)
-      : "Pakistani law";
 
   const faqSchema = {
     "@context": "https://schema.org",
@@ -1274,10 +1260,10 @@ export default function PreviewLanding() {
           </p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mt-12">
             {[
-              { num: legalDocumentsLabel, label: "Documents Indexed" },
-              { num: `${CORE_FEATURES.length}+`, label: "Modules Available" },
-              { num: "<10s", label: "Avg Response Time" },
-              { num: "Advocates+", label: "Used by Advocates & Chambers" },
+              { num: inventory.judgmentRecords.toLocaleString("en-US"), label: "Stored judgment records" },
+              { num: inventory.statutoryCatalogueSections.toLocaleString("en-US"), label: "Statutory catalogue sections" },
+              { num: inventory.actCatalogueEntries.toLocaleString("en-US"), label: "Act catalogue entries" },
+              { num: String(CORE_FEATURES.length), label: "Core features listed" },
             ].map((stat, i) => (
               <div
                 key={i}
@@ -1292,6 +1278,10 @@ export default function PreviewLanding() {
               </div>
             ))}
           </div>
+          <p className="mt-5 text-xs text-muted-foreground">
+            Collection snapshot: <time dateTime={MCP_INFO_DATE}>{new Date(`${MCP_INFO_DATE}T00:00:00Z`).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" })}</time>.
+            {" "}<a href="/mcp-info#coverage" className="text-[#105B38] underline">See what these counts cover.</a>
+          </p>
         </div>
       </section>
 

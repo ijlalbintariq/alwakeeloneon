@@ -19,7 +19,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
-import { MCP_INFO_URL, MCP_PUBLIC_TOOLS } from "@shared/mcp-public-info";
+import { MCP_CHATGPT_APP_URL, MCP_INFO_URL, MCP_PUBLIC_TOOLS } from "@shared/mcp-public-info";
 
 export default function McpPublicLandingPage() {
   useDocumentHead({
@@ -219,6 +219,14 @@ export default function McpPublicLandingPage() {
               <CardDescription className="text-xs">Connect through your client's supported remote MCP connector settings.</CardDescription>
             </CardHeader>
             <CardContent className="px-5 pb-5 space-y-4 text-xs text-muted-foreground leading-relaxed">
+              <a
+                href={MCP_CHATGPT_APP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-bold text-primary-foreground hover:bg-primary/90"
+              >
+                Open Al Wakeelo in ChatGPT <ExternalLink size={14} />
+              </a>
               <div className="p-3 rounded-xl bg-background border border-border/60 space-y-1">
                 <span className="text-[10.5px] font-bold text-foreground block">Official Integration URL:</span>
                 <div className="flex items-center justify-between gap-2 bg-muted/50 p-2 rounded-lg font-mono text-[10.5px] text-primary select-all">

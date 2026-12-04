@@ -2,6 +2,7 @@
 export const MCP_ENDPOINT = "https://www.alwakeelo.com/api/mcp";
 export const MCP_INFO_URL = "https://www.alwakeelo.com/mcp-info";
 export const MCP_OPENAPI_URL = `${MCP_ENDPOINT}/openapi.json`;
+export const MCP_CHATGPT_APP_URL = "https://chatgpt.com/plugins/plugin_asdk_app_6a5599c512688191b3d5ac9900069b26";
 export const MCP_INFO_DATE = "2026-12-04";
 
 export const MCP_ACCESS_PLANS = ["Free Starter", "Standard", "Pro", "Chamber", "Enterprise"] as const;

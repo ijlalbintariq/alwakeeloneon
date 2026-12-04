@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { load } from "cheerio";
 import { renderMcpPublicInfo } from "../../server/mcp-public-info";
 import {
-  MCP_ACCESS_PLANS, MCP_COLLECTION_SNAPSHOT, MCP_ENDPOINT, MCP_INFO_DATE, MCP_INFO_URL,
+  MCP_ACCESS_PLANS, MCP_CHATGPT_APP_URL, MCP_COLLECTION_SNAPSHOT, MCP_ENDPOINT, MCP_INFO_DATE, MCP_INFO_URL,
   MCP_PUBLIC_TOOLS, MCP_REST_OPERATIONS,
 } from "../../shared/mcp-public-info";
 import { ACTS_MANIFEST } from "../../client/src/experimental/data/actsManifest";
@@ -36,6 +36,8 @@ test("the public reference has dated, linkable answers without authentication or
   assert.equal($("link[rel=canonical]").attr("href"), MCP_INFO_URL);
   assert.equal($("time").first().attr("datetime"), MCP_INFO_DATE);
   assert.ok($("#connection").text().includes(`${MCP_ENDPOINT}?token=<key>`));
+  assert.equal($("#connection a").first().attr("href"), MCP_CHATGPT_APP_URL);
+  assert.equal($("#connection a").first().text(), "Open Al Wakeelo in ChatGPT");
   assert.equal($("#tools tbody tr").length, MCP_PUBLIC_TOOLS.length);
   assert.ok($("#coverage").text().includes("235,749"));
   assert.ok($("#coverage").text().includes("may overlap"));

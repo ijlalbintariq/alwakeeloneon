@@ -24,9 +24,10 @@ async function component(file: string, stubRoutes = false) {
   const outfile = path.join(temporary, path.basename(file).replace(/\.tsx$/, ".mjs"));
   await build({ entryPoints: [file], outfile, bundle: true, platform: "node", format: "esm", packages: "external", jsx: "automatic", loader: { ".css": "empty" },
     plugins: [{ name: "public-context", setup(builder) {
-      builder.onResolve({ filter: /(?:use-auth|PublicPreviewShell|statute-pdf-viewer)$/ }, args => ({ path: args.path, namespace: "public-context" }));
+      builder.onResolve({ filter: /(?:use-auth|use-theme|PublicPreviewShell|statute-pdf-viewer)$/ }, args => ({ path: args.path, namespace: "public-context" }));
       builder.onLoad({ filter: /.*/, namespace: "public-context" }, args => ({ contents: args.path.endsWith("use-auth")
         ? 'export const useAuth = () => ({ user: undefined, isLoading: false });'
+        : args.path.endsWith("use-theme") ? 'export const useTheme = () => ({ resolvedTheme: "light", toggle() {} });'
         : args.path.endsWith("statute-pdf-viewer") ? 'export const StatutePdfViewer = () => null;'
         : 'export const PublicPreviewShell = ({ children }) => children;' }));
       if (stubRoutes) {
@@ -43,6 +44,8 @@ async function component(file: string, stubRoutes = false) {
 const Blog = await component("client/src/experimental/pages/PreviewBlogDetail.tsx");
 const Statute = await component("client/src/pages/statute-view.tsx");
 const Directory = await component("client/src/pages/judgment-directory.tsx");
+const Landing = await component("client/src/pages/landing.tsx");
+const PreviewLanding = await component("client/src/experimental/pages/PreviewLanding.tsx");
 const AppRouter = await component("client/src/experimental/AppPreviewRouter.tsx", true);
 let root: ReturnType<typeof createRoot>;
 const originalFetch = globalThis.fetch;
@@ -56,6 +59,20 @@ after(() => { dom.window.close(); fs.rmSync(temporary, { recursive: true, force:
 async function render(Component: React.ComponentType<any>, url: string, props = {}) {
   window.history.replaceState({}, "", url);
   await act(async () => root.render(React.createElement(Router, { hook: () => [url.split("?")[0], () => {}] }, React.createElement(Component, props))));
+}
+
+for (const [name, Component, route] of [["legacy", Landing, "/"], ["preview", PreviewLanding, "/preview"]] as const) {
+  test(`${name} homepage uses scoped dated inventory without a metrics request or an invented response-time average`, async () => {
+    await render(Component, route);
+    const about = document.querySelector("#about")!;
+    assert.ok(about);
+    const content = about.textContent || "";
+    for (const value of ["235,749", "83,117", "5,887", "Stored judgment records", "Statutory catalogue sections", "Act catalogue entries"]) assert.ok(content.includes(value), value);
+    assert.doesNotMatch(content, /Documents Indexed|Avg Response Time|<10s|Advocates\+/);
+    assert.equal(about.querySelector("time")?.getAttribute("datetime"), "2026-12-04");
+    assert.ok(about.querySelector('a[href="/mcp-info#coverage"]'));
+    assert.doesNotMatch(document.body.textContent || "", /600,000\+|600K\+/);
+  });
 }
 
 test("public aliases share canonical paths while workspace routes remain untouched", () => {

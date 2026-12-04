@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
+import { MCP_COLLECTION_SNAPSHOT as inventory, MCP_INFO_DATE } from "@shared/mcp-public-info";
 import { ArrowRight, Search, FileText, MessageSquare, BookOpen, Shield, Zap, Crown, Users, Mic, Paperclip, Globe, ChevronRight, LayoutDashboard, Menu, X, PhoneCall, Mail, Sun, Moon, Cpu, Terminal, Compass, Sparkles, Download } from "lucide-react";
 import { useLocation } from "wouter";
-import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useDocumentHead } from "@/hooks/use-document-head";
 import { useTheme } from "@/hooks/use-theme";
@@ -84,7 +84,7 @@ export default function LandingPage() {
   useDocumentHead({
     title: "AL WAKEELO AI - Pakistan Law Search & AI Legal Assistant | Digital Lawyer",
     description:
-      "Pakistan's premier AI-powered digital lawyer and case law search. Search 600,000+ judgments (PLD, SCMR, YLR), search Pakistan Penal Code, CPC & CrPC, draft petitions, and generate legally binding contracts.",
+      "Pakistan's AI-assisted legal research and drafting platform. Search stored judgments and statutory provisions, and prepare petition and contract drafts for legal review.",
     path: "/",
   });
   const [, navigate] = useLocation();
@@ -115,15 +115,7 @@ export default function LandingPage() {
     },
     ...SUBSCRIPTION_PLANS,
   ], []);
-  const { data: platformMetrics } = useQuery<{ legalDocuments: number; updatedAt: string }>({
-    queryKey: ["/api/public/platform-metrics"],
-    refetchInterval: 30000,
-    staleTime: 10000,
-  });
-
   const ctaTarget = user ? "/dashboard" : "/auth";
-  const legalDocumentsCount = Math.max(0, Number(platformMetrics?.legalDocuments || 0));
-  const legalDocumentsLabel = new Intl.NumberFormat("en-US").format(legalDocumentsCount);
   const faqSchema = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
@@ -322,7 +314,7 @@ export default function LandingPage() {
               <span className="text-primary italic">directly into Claude &amp; ChatGPT</span>
             </h2>
             <p className="text-sm md:text-base text-muted-foreground leading-relaxed">
-              Connect our massive database of 600,000+ judgments and laws directly to your own AI chatbot app. 
+              Connect available judgment and statutory research records directly to your own AI chatbot app.
               No more copying and pasting—simply generate a secure API Key and start searching Pakistan laws inside Claude Desktop, Claude Connectors, or Official ChatGPT Plugin.
             </p>
             <div className="flex flex-wrap gap-4 pt-2">
@@ -397,7 +389,7 @@ export default function LandingPage() {
               <span className="text-primary italic">Inside Microsoft Word</span>
             </h2>
             <p className="text-sm md:text-base text-muted-foreground leading-relaxed">
-              Research 600,000+ judgments, lookup 5,900+ statutes, audit commercial contracts for risk, and consult AI legal advisors—all without leaving your Word document.
+              Research stored judgments and statutory provisions, review commercial contracts for risk, and prepare drafts for legal review—all without leaving your Word document.
             </p>
             <div className="flex flex-wrap gap-4 pt-2">
               <a
@@ -424,7 +416,7 @@ export default function LandingPage() {
                   <Search size={18} />
                 </div>
                 <div>
-                  <h3 className="font-bold text-foreground text-sm">600K+ Judgment Search</h3>
+                  <h3 className="font-bold text-foreground text-sm">Stored Judgment Research</h3>
                   <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                     Instant keyword & pinpoint citation search (PLD, SCMR, YLR) right in your Word sidebar.
                   </p>
@@ -713,14 +705,14 @@ export default function LandingPage() {
             AL WAKEELO combines cutting-edge AI technology with deep knowledge of Pakistani law to provide 
             lawyers, advocates, and legal professionals with a powerful research and drafting assistant. 
             Our platform is backed by a comprehensive database of Pakistani judgments, statutes, and legal texts.
-            Trusted by advocates and discussed across platforms including Reddit, legal forums, and professional networks.
+            Check the underlying judgment or statute before relying on any AI-generated answer.
           </p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mt-12">
             {[
-              { num: legalDocumentsLabel, label: "Documents Indexed" },
-              { num: `${CORE_FEATURES.length}+`, label: "Modules Available" },
-              { num: "<10s", label: "Avg Response Time" },
-              { num: "Advocates+", label: "Used by Advocates & Chambers" },
+              { num: inventory.judgmentRecords.toLocaleString("en-US"), label: "Stored judgment records" },
+              { num: inventory.statutoryCatalogueSections.toLocaleString("en-US"), label: "Statutory catalogue sections" },
+              { num: inventory.actCatalogueEntries.toLocaleString("en-US"), label: "Act catalogue entries" },
+              { num: String(CORE_FEATURES.length), label: "Core features listed" },
             ].map((stat, i) => (
               <div key={i} className="p-6 bg-card border border-border rounded-2xl">
                 <p className="text-2xl font-bold text-primary mb-1">{stat.num}</p>
@@ -728,6 +720,10 @@ export default function LandingPage() {
               </div>
             ))}
           </div>
+          <p className="mt-5 text-xs text-muted-foreground">
+            Collection snapshot: <time dateTime={MCP_INFO_DATE}>{new Date(`${MCP_INFO_DATE}T00:00:00Z`).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" })}</time>.
+            {" "}<a href="/mcp-info#coverage" className="text-primary underline">See what these counts cover.</a>
+          </p>
         </div>
       </section>
 
