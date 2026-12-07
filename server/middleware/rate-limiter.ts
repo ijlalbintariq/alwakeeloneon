@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Request, Response, NextFunction } from "express";
 import { recordSecurityEvent } from "../security-monitoring";
 import { resolveRequestIp } from "../replit_integrations/auth/ip";
@@ -194,3 +195,98 @@ export const globalApiRateLimiter = createRateLimiter({
     return false;
   },
 });
+
+/** All aliases share one budget. Crawler user-agent strings and sessions never bypass it. */
+export function isJudgmentTraffic(req: Request): boolean {
+  let path = (req.originalUrl || req.path || "").split("?")[0];
+  try { path = decodeURIComponent(path); } catch { return false; }
+  if (req.method === "POST") return /^\/api\/search-history\/?$/i.test(path);
+  if (!["GET", "HEAD"].includes(req.method)) return false;
+  return /^\/api\/(?:case-law(?:\/|$)|citation-search(?:\/|$)|(?:public\/)?judgments(?:\/|$)|judgment-text(?:\/|$)|precedent-graph(?:\/|$))/i.test(path)
+    || /^\/judgments?\//i.test(path);
+}
+
+export const JUDGMENT_TRAFFIC_LIMITS = { userMinute: 60, userDay: 1000, anonymousMinute: 20, anonymousDay: 200,
+  ipMinute: 120, ipDay: 3000, concurrentPerPrincipal: 2, concurrentTotal: 16 } as const;
+
+export function createJudgmentTrafficLimiter(dependencies: {
+  consume?: typeof import("../judgment-request-budget").consumeJudgmentRequestBudget;
+  isBanned?: (userId: string) => Promise<boolean>;
+  now?: () => number;
+} = {}) {
+  const now = dependencies.now || Date.now;
+  const consume = dependencies.consume || (async buckets => (await import("../judgment-request-budget")).consumeJudgmentRequestBudget(buckets));
+  const isBanned = dependencies.isBanned || (async userId => !!await (await import("../security-governance")).getUserBan(userId));
+  const inFlight = new Map<string, number>();
+  const blocked = new Map<string, number>();
+  let total = 0;
+  return async (req: Request, res: Response, next: NextFunction) => {
+    if (!isJudgmentTraffic(req)) return next();
+    const userId = String((req.session as any)?.userId || "");
+    // Express uses the configured trusted proxy chain. Do not trust a caller's
+    // arbitrary cf-connecting-ip header to grant a fresh anonymous budget.
+    const ip = String(req.ip || req.socket?.remoteAddress || "unknown").replace(/^::ffff:/, "");
+    const principal = userId ? `user:${userId}` : `ip:${ip}`;
+    const reject = (status: number, seconds: number, message: string) => {
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Retry-After", Math.max(1, Math.ceil(seconds)));
+      return res.status(status).json({ message, code: status === 429 ? "judgment_rate_limit" : "judgment_protection_unavailable" });
+    };
+    const blockedUntil = Math.max(blocked.get(principal) || 0, blocked.get(`ip:${ip}`) || 0);
+    if (blockedUntil > now()) return reject(429, (blockedUntil - now()) / 1000, "Judgment request limit reached. Please retry later.");
+    if (total >= JUDGMENT_TRAFFIC_LIMITS.concurrentTotal || (inFlight.get(principal) || 0) >= JUDGMENT_TRAFFIC_LIMITS.concurrentPerPrincipal) {
+      return reject(429, 2, "Too many simultaneous judgment requests. Please retry shortly.");
+    }
+    total++; inFlight.set(principal, (inFlight.get(principal) || 0) + 1);
+    let released = false;
+    const release = () => {
+      if (released) return; released = true; total--;
+      const remaining = (inFlight.get(principal) || 1) - 1;
+      if (remaining) inFlight.set(principal, remaining); else inFlight.delete(principal);
+    };
+    // Keep the slot until server work completes, even if the client disconnects
+    // while the asynchronous budget/ban checks are still pending.
+    try {
+      const minute = Math.floor(now() / 60000) * 60000 + 60000;
+      const day = Math.floor(now() / 86400000) * 86400000 + 86400000;
+      const hash = (key: string) => createHash("sha256").update(key).digest("hex");
+      const principalBuckets = [
+        { key: `${hash(principal)}:minute`, max: userId ? JUDGMENT_TRAFFIC_LIMITS.userMinute : JUDGMENT_TRAFFIC_LIMITS.anonymousMinute, resetAt: minute },
+        { key: `${hash(principal)}:day`, max: userId ? JUDGMENT_TRAFFIC_LIMITS.userDay : JUDGMENT_TRAFFIC_LIMITS.anonymousDay, resetAt: day },
+      ];
+      const ipBuckets = userId ? [
+        { key: `${hash(`ip:${ip}`)}:minute`, max: JUDGMENT_TRAFFIC_LIMITS.ipMinute, resetAt: minute },
+        { key: `${hash(`ip:${ip}`)}:day`, max: JUDGMENT_TRAFFIC_LIMITS.ipDay, resetAt: day },
+      ] : [];
+      const buckets = [...principalBuckets, ...ipBuckets];
+      const accepted = await consume(buckets);
+      const denied = buckets.filter(bucket => !accepted.has(bucket.key));
+      if (denied.length) {
+        const until = Math.max(...denied.map(bucket => bucket.resetAt));
+        for (const [key, expires] of blocked) if (expires <= now()) blocked.delete(key);
+        for (const group of [{ key: principal, buckets: principalBuckets }, { key: `ip:${ip}`, buckets: ipBuckets }]) {
+          const failed = group.buckets.filter(bucket => !accepted.has(bucket.key));
+          if (!failed.length) continue;
+          if (blocked.size >= 5000) blocked.delete(blocked.keys().next().value!);
+          blocked.set(group.key, Math.max(...failed.map(bucket => bucket.resetAt)));
+        }
+        recordSecurityEvent("rate_limit_exceeded", principal, { path: req.path, scope: "judgment-traffic" });
+        release();
+        return reject(429, (until - now()) / 1000, "Judgment request limit reached. Please retry later.");
+      }
+      if (userId && await isBanned(userId)) {
+        release(); return res.status(403).json({ message: "Your account is suspended. Please contact support." });
+      }
+      if (res.destroyed) { release(); return; }
+      res.once("finish", release);
+      res.once("close", release);
+      return next();
+    } catch (error) {
+      release();
+      // A broken counter store must not silently restore unlimited database reads.
+      return reject(503, 30, "Judgment access protection is temporarily unavailable. Please retry shortly.");
+    }
+  };
+}
+
+export const judgmentTrafficLimiter = createJudgmentTrafficLimiter();

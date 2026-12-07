@@ -1,3 +1,4 @@
+import { judgmentTrafficLimiter } from "./middleware/rate-limiter";
 import { reviewOutputQuality } from "./output-quality";
 import { renderMcpPublicInfo } from "./mcp-public-info";
 import { MCP_COLLECTION_SNAPSHOT, MCP_INFO_URL, MCP_PUBLIC_TOOLS } from "../shared/mcp-public-info";
@@ -8196,6 +8197,7 @@ app.post("/api/admin/blogs/generate", async (req: any, res) => {
     `[Upload Storage] mode=${USE_DISK_UPLOAD_STORAGE ? "disk" : "memory"} tempDir=${USE_DISK_UPLOAD_STORAGE ? UPLOAD_TEMP_DIR : "n/a"}`,
   );
   await setupAuth(app);
+  app.use(judgmentTrafficLimiter);
   registerAuthRoutes(app);
   app.use("/api/calendar", calendarRouter);
   app.use("/api/bench", benchRouter);
@@ -13087,7 +13089,8 @@ Return ONLY the JSON object, no markdown fences or extra text.`;
       const sourceText = judgment.fullText || "";
       const totalWords = countWords(sourceText);
 
-      // Cache at the edge so repeat crawls don't hit DB.
+      // Deliberately avoid stale public identity decisions at the edge.
+      // Hot database reads are bounded and cached in getJudgmentDetail instead.
       res.setHeader("Cache-Control", "no-store");
       res.json({
         id: judgment.id,

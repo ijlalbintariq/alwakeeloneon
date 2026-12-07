@@ -1,3 +1,4 @@
+import { JudgmentDetailCache } from "./judgment-detail-cache";
 import type { QualityAssessment } from "../shared/quality-assessment";
 import { db, pool, dbAvailable } from "./db";
 import { assessJudgmentIdentity, judgmentPdfUrl, citationIdentifiesJudgment, citationCanLinkDirectly, citationSection, resolveJudgment, splitCitations } from "./citation-verify";
@@ -201,6 +202,7 @@ export type JudgmentDetail = {
   citations: {
     made: JudgmentCitationLink[];
     received: JudgmentCitationLink[];
+    truncated?: boolean;
   };
 };
 
@@ -692,6 +694,7 @@ export interface IStorage {
 }
 
 export class DatabaseStorage implements IStorage {
+  private readonly judgmentDetailCache = new JudgmentDetailCache();
   async getBlogPosts(): Promise<BlogPost[]> {
     return await db.select().from(blogPosts).orderBy(desc(blogPosts.createdAt));
   }
@@ -2948,6 +2951,10 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getJudgmentDetail(id: string, followCanonical = true): Promise<JudgmentDetail | undefined> {
+    return this.judgmentDetailCache.get(`${id}:${followCanonical}`, () => this.loadJudgmentDetail(id, followCanonical));
+  }
+
+  private async loadJudgmentDetail(id: string, followCanonical: boolean): Promise<JudgmentDetail | undefined> {
     const [row] = await db.select({
       id: judgments.id,
       canonicalJudgmentId: judgments.canonicalJudgmentId,
@@ -2965,8 +2972,9 @@ export class DatabaseStorage implements IStorage {
       courtSnapshot: judgments.courtNameSnapshot,
       decisionDate: judgments.decisionDate,
       headnotes: judgments.headnotes,
-      fullText: judgments.fullText,
-      formattedText: judgments.formattedText,
+      // Return the chosen body once over the database connection, not both copies.
+      fullText: sql<string>`coalesce(nullif(${judgments.formattedText}, ''), ${judgments.fullText}, '')`,
+      hasFormattedText: sql<boolean>`${judgments.formattedText} IS NOT NULL AND ${judgments.formattedText} <> ''`,
       pdfUrl: judgments.pdfUrl,
     })
       .from(judgments)
@@ -2985,25 +2993,29 @@ export class DatabaseStorage implements IStorage {
     const madeBase = await db.select({
       id: citationLinks.id,
       citationType: citationLinks.citationType,
-      contextExcerpt: citationLinks.contextExcerpt,
-      citationText: citationLinks.citationText,
+      contextExcerpt: sql<string>`left(${citationLinks.contextExcerpt}, 1000)`,
+      citationText: sql<string>`left(${citationLinks.citationText}, 500)`,
       linkedJudgmentId: citationLinks.targetJudgmentId,
     })
       .from(citationLinks)
       .where(eq(citationLinks.sourceJudgmentId, id))
-      .orderBy(desc(citationLinks.createdAt));
+      .orderBy(desc(citationLinks.createdAt))
+      .limit(26);
 
     const receivedBase = await db.select({
       id: citationLinks.id,
       citationType: citationLinks.citationType,
-      contextExcerpt: citationLinks.contextExcerpt,
-      citationText: citationLinks.citationText,
+      contextExcerpt: sql<string>`left(${citationLinks.contextExcerpt}, 1000)`,
+      citationText: sql<string>`left(${citationLinks.citationText}, 500)`,
       linkedJudgmentId: citationLinks.sourceJudgmentId,
     })
       .from(citationLinks)
       .where(eq(citationLinks.targetJudgmentId, id))
-      .orderBy(desc(citationLinks.createdAt));
+      .orderBy(desc(citationLinks.createdAt))
+      .limit(26);
 
+    const citationsTruncated = madeBase.length > 25 || receivedBase.length > 25;
+    madeBase.splice(25); receivedBase.splice(25);
     const linkedIds = Array.from(
       new Set(
         [...madeBase, ...receivedBase]
@@ -3012,7 +3024,7 @@ export class DatabaseStorage implements IStorage {
       ),
     );
 
-    // Verify bounded batches and retain only display metadata, not each 16KB header.
+    // Verify at most 50 neighbours using bounded identity headers. Unknown identities stay unlinked.
     const linkedMap = new Map<string, { id: string; citation: string; title: string; court: string }>();
     for (let offset = 0; offset < linkedIds.length; offset += 250) {
       const linkedJudgments = await db.select({
@@ -3022,14 +3034,15 @@ export class DatabaseStorage implements IStorage {
         court: sql<string>`coalesce(${courtsRef.name},${judgments.courtNameSnapshot},'')`,
         textStatus: judgments.textStatus,
         textTrueCitation: judgments.textTrueCitation,
-        opening: sql<string>`left(${judgments.fullText},16000)`,
+        opening: sql<string>`left(${judgments.fullText},4000)`,
         isActive: judgments.isActive,
+        canonicalJudgmentId: judgments.canonicalJudgmentId,
       })
         .from(judgments)
         .leftJoin(courtsRef, eq(judgments.courtId, courtsRef.id))
         .where(inArray(judgments.id, linkedIds.slice(offset, offset + 250)));
       for (const judgment of linkedJudgments) {
-        if (judgment.isActive && assessJudgmentIdentity(judgment).textIntegrity === "own") {
+        if (judgment.isActive && !judgment.canonicalJudgmentId && assessJudgmentIdentity(judgment).textIntegrity === "own") {
           const { id, citation, title, court } = judgment;
           linkedMap.set(id, { id, citation, title, court });
         }
@@ -3078,10 +3091,10 @@ export class DatabaseStorage implements IStorage {
       court: row.courtName || row.courtSnapshot || "",
       decisionDate: row.decisionDate,
       headnotes: row.headnotes,
-      fullText: row.formattedText || row.fullText,
-      formattedText: row.formattedText,
+      fullText: row.fullText,
+      formattedText: row.hasFormattedText ? row.fullText : null,
       pdfUrl: row.pdfUrl,
-      citations: { made, received },
+      citations: { made, received, truncated: citationsTruncated },
     };
   }
 
