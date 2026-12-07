@@ -218,7 +218,7 @@ export function isJudgmentTraffic(req: Request): boolean {
     || /^\/judgments?\//i.test(path);
 }
 
-export const JUDGMENT_TRAFFIC_LIMITS = { userMinute: 20, userDay: 300, anonymousMinute: 20, anonymousDay: 200,
+export const JUDGMENT_TRAFFIC_LIMITS = { userMinute: 20, userDay: 300, mcpMinute: 60, mcpDay: 1000, anonymousMinute: 20, anonymousDay: 200,
   ipMinute: 120, ipDay: 3000, concurrentPerPrincipal: 2, concurrentTotal: 16 } as const;
 
 export function createJudgmentTrafficLimiter(dependencies: {
@@ -251,12 +251,15 @@ export function createJudgmentTrafficLimiter(dependencies: {
       ["VERIFIED_CRAWLER", "VERIFIED_OPENAI"].includes(verification.status) &&
       ["Googlebot", "Bingbot", "Applebot", "OAI-SearchBot"].includes(verification.crawlerType);
     const principal = userId ? `user:${userId}` : crawler ? `crawler:${ip}` : `ip:${ip}`;
+    // MCP needs several tool reads per research question. Keep its allowance
+    // separate from browser usage while sharing all API keys for one owner.
+    const budgetPrincipal = mcpRequest ? `${principal}:mcp` : principal;
     const reject = (status: number, seconds: number, message: string) => {
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("Retry-After", Math.max(1, Math.ceil(seconds)));
       return res.status(status).json({ message, code: status === 429 ? "judgment_rate_limit" : "judgment_protection_unavailable" });
     };
-    const blockedUntil = Math.max(blocked.get(principal) || 0, crawler ? 0 : blocked.get(`ip:${ip}`) || 0);
+    const blockedUntil = Math.max(blocked.get(budgetPrincipal) || 0, crawler ? 0 : blocked.get(`ip:${ip}`) || 0);
     if (blockedUntil > now()) return reject(429, (blockedUntil - now()) / 1000, "Judgment request limit reached. Please retry later.");
     if (total >= JUDGMENT_TRAFFIC_LIMITS.concurrentTotal || (inFlight.get(principal) || 0) >= JUDGMENT_TRAFFIC_LIMITS.concurrentPerPrincipal) {
       return reject(429, 2, "Too many simultaneous judgment requests. Please retry shortly.");
@@ -275,8 +278,8 @@ export function createJudgmentTrafficLimiter(dependencies: {
       const day = Math.floor(now() / 86400000) * 86400000 + 86400000;
       const hash = (key: string) => createHash("sha256").update(key).digest("hex");
       const principalBuckets = [
-        { key: `${hash(principal)}:minute`, max: userId ? JUDGMENT_TRAFFIC_LIMITS.userMinute : JUDGMENT_TRAFFIC_LIMITS.anonymousMinute, resetAt: minute },
-        ...(!crawler ? [{ key: `${hash(principal)}:day`, max: userId ? JUDGMENT_TRAFFIC_LIMITS.userDay : JUDGMENT_TRAFFIC_LIMITS.anonymousDay, resetAt: day }] : []),
+        { key: `${hash(budgetPrincipal)}:minute`, max: mcpRequest ? JUDGMENT_TRAFFIC_LIMITS.mcpMinute : userId ? JUDGMENT_TRAFFIC_LIMITS.userMinute : JUDGMENT_TRAFFIC_LIMITS.anonymousMinute, resetAt: minute },
+        ...(!crawler ? [{ key: `${hash(budgetPrincipal)}:day`, max: mcpRequest ? JUDGMENT_TRAFFIC_LIMITS.mcpDay : userId ? JUDGMENT_TRAFFIC_LIMITS.userDay : JUDGMENT_TRAFFIC_LIMITS.anonymousDay, resetAt: day }] : []),
       ];
       const ipBuckets = userId ? [
         { key: `${hash(`ip:${ip}`)}:minute`, max: JUDGMENT_TRAFFIC_LIMITS.ipMinute, resetAt: minute },
@@ -288,7 +291,7 @@ export function createJudgmentTrafficLimiter(dependencies: {
       if (denied.length) {
         const until = Math.max(...denied.map(bucket => bucket.resetAt));
         for (const [key, expires] of blocked) if (expires <= now()) blocked.delete(key);
-        for (const group of [{ key: principal, buckets: principalBuckets }, { key: `ip:${ip}`, buckets: ipBuckets }]) {
+        for (const group of [{ key: budgetPrincipal, buckets: principalBuckets }, { key: `ip:${ip}`, buckets: ipBuckets }]) {
           const failed = group.buckets.filter(bucket => !accepted.has(bucket.key));
           if (!failed.length) continue;
           if (blocked.size >= 5000) blocked.delete(blocked.keys().next().value!);

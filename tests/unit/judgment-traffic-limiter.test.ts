@@ -92,18 +92,48 @@ test("database failure fails closed; suspended sessions cannot read judgments", 
   }
 });
 
-test("AI, REST MCP and JSON-RPC judgment tools share the browser account budget", async () => {
+test("MCP keys and transports share 60/minute while browser and AI retain 20/minute", async () => {
   const now = () => 1000;
   const limiter = createJudgmentTrafficLimiter({ now, consume: store(now), isBanned: async () => false });
   for (let i = 0; i < 21; i++) {
-    const variants = ["/api/judgments/x", "/api/ai/search-judgments", "/api/mcp/get_judgment", "/api/mcp", "/mcp/key"];
-    const path = variants[i % variants.length];
-    const req = request("owner", path, `192.0.2.${i}`, i % 5 === 0 ? "GET" : "POST");
-    if (path.includes("mcp")) { req.session.userId = "another-browser"; req.mcpUserId = "owner"; req.body = { method: "tools/call", params: { name: i % 2 ? "search_case_law" : "get_judgment" } }; }
+    const req = request("owner", i % 2 ? "/api/ai/search-judgments" : "/api/judgments/x", "192.0.2.1", i % 2 ? "POST" : "GET");
     const res = response(); let allowed = false;
     await limiter(req, res as any, () => { allowed = true; }); res.emit("finish");
     assert.equal(allowed, i < 20);
   }
+  for (let i = 0; i < 61; i++) {
+    const variants = ["/api/mcp/get_judgment", "/api/mcp", `/mcp/key-${i}`];
+    const req = request("different-browser", variants[i % 3], `192.0.2.${i}`, "POST");
+    req.mcpUserId = "owner";
+    req.body = { method: "tools/call", params: { name: i % 2 ? "search_case_law" : "get_judgment" } };
+    const res = response(); let allowed = false;
+    await limiter(req, res as any, () => { allowed = true; }); res.emit("finish");
+    assert.equal(allowed, i < 60);
+    if (i === 60) assert.equal(res.statusCode, 429);
+  }
+});
+
+test("MCP daily 1000 cap survives recreation and key changes without blocking browser allowance", async () => {
+  let time = 1000;
+  const now = () => time, consume = store(now);
+  let limiter = createJudgmentTrafficLimiter({ now, consume, isBanned: async () => false });
+  for (let i = 0; i < 1001; i++) {
+    if (i % 50 === 0) time += 60000;
+    if (i === 500) limiter = createJudgmentTrafficLimiter({ now, consume, isBanned: async () => false });
+    const req = request("", `/mcp/key-${i}`, `192.0.2.${i % 250}`, "POST");
+    req.mcpUserId = "owner"; req.body = { method: "tools/call", params: { name: "get_judgment" } };
+    const res = response(); let allowed = false;
+    await limiter(req, res as any, () => { allowed = true; }); res.emit("finish");
+    assert.equal(allowed, i < 1000);
+  }
+  const browser = response(); let allowed = false;
+  await limiter(request("owner"), browser as any, () => { allowed = true; }); browser.emit("finish");
+  assert.equal(allowed, true);
+  time = 86400001;
+  const req = request("", "/api/mcp/get_judgment", "192.0.2.1", "POST"); req.mcpUserId = "owner";
+  const res = response(); let nextDayAllowed = false;
+  await limiter(req, res as any, () => { nextDayAllowed = true; }); res.emit("finish");
+  assert.equal(nextDayAllowed, true);
 });
 
 test("MCP transport authentication precedes counting, batches cannot multiply reads, and discovery is uncharged", async () => {
