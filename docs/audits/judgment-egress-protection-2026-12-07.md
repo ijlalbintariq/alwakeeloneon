@@ -6,7 +6,7 @@ This patch is based on production `main` at `35f40841`. It contains no Standard 
 
 The judgment traffic middleware runs after session initialization and before the affected handlers. It covers judgment searches, citation autocomplete/search, authenticated and public judgment detail/PDF/summary reads, raw judgment text, judgment HTML routes and search-history creation. GET and HEAD requests share counters. Query strings, route aliases, session changes and rotating IP addresses cannot reset an account counter. Claimed crawler user-agent headers and `DISABLE_RATE_LIMITS` do not bypass this protection.
 
-- Authenticated account: 60 requests per minute; 1,000 per UTC day.
+- Authenticated account: 20 requests per minute; 300 per UTC day.
 - Anonymous IP: 20 requests per minute; 200 per UTC day.
 - Additional authenticated-IP ceiling: 120 per minute; 3,000 per UTC day.
 - In-flight limits: two per account/anonymous IP and 16 per application process.

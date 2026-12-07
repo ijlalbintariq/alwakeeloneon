@@ -39,13 +39,13 @@ test("authenticated requests share a minute cap across endpoints, IPs, crawler h
   const disabled = process.env.DISABLE_RATE_LIMITS;
   process.env.DISABLE_RATE_LIMITS = "true";
   try {
-    for (let i = 0; i < 61; i++) {
+    for (let i = 0; i < 21; i++) {
       const req = request("same-user", i % 2 ? "/api/case-law/cite" : "/api/judgments/123/pdf", `192.0.2.${i}`);
       req.headers = { "user-agent": "Googlebot", "cf-connecting-ip": `203.0.113.${i}` };
       const res = response(); let called = false;
       await limiter(req, res as any, () => { called = true; }); res.emit("finish");
-      assert.equal(called, i < 60);
-      if (i === 60) { assert.equal(res.statusCode, 429); assert.equal(res.headers["Retry-After"], 59); }
+      assert.equal(called, i < 20);
+      if (i === 20) { assert.equal(res.statusCode, 429); assert.equal(res.headers["Retry-After"], 59); }
     }
     const res = response(); let other = false;
     await limiter(request("other-user"), res as any, () => { other = true; }); res.emit("finish");
@@ -57,12 +57,12 @@ test("daily cap survives middleware recreation and user IP rotation; next day re
   let time = 1000;
   const now = () => time, consume = store(now);
   let limiter = createJudgmentTrafficLimiter({ now, consume, isBanned: async () => false });
-  for (let i = 0; i < 1001; i++) {
-    if (i === 500) limiter = createJudgmentTrafficLimiter({ now, consume, isBanned: async () => false });
-    if (i % 50 === 0) time += 60000;
+  for (let i = 0; i < 301; i++) {
+    if (i === 150) limiter = createJudgmentTrafficLimiter({ now, consume, isBanned: async () => false });
+    if (i % 20 === 0) time += 60000;
     const res = response(); let called = false;
     await limiter(request("scraper", "/api/case-law/search", `192.0.2.${i % 250}`), res as any, () => { called = true; }); res.emit("finish");
-    assert.equal(called, i < 1000);
+    assert.equal(called, i < 300);
   }
   time = 86400001;
   const res = response(); let called = false;

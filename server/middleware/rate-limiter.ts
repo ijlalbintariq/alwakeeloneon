@@ -206,7 +206,7 @@ export function isJudgmentTraffic(req: Request): boolean {
     || /^\/judgments?\//i.test(path);
 }
 
-export const JUDGMENT_TRAFFIC_LIMITS = { userMinute: 60, userDay: 1000, anonymousMinute: 20, anonymousDay: 200,
+export const JUDGMENT_TRAFFIC_LIMITS = { userMinute: 20, userDay: 300, anonymousMinute: 20, anonymousDay: 200,
   ipMinute: 120, ipDay: 3000, concurrentPerPrincipal: 2, concurrentTotal: 16 } as const;
 
 export function createJudgmentTrafficLimiter(dependencies: {
