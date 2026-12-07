@@ -196,11 +196,23 @@ export const globalApiRateLimiter = createRateLimiter({
   },
 });
 
+const JUDGMENT_MCP_TOOLS = new Set(["search_case_law", "get_judgment", "legal_research", "get_precedent_graph"]);
+function isMcpRoute(path: string) { return /^\/(?:api\/)?mcp(?:\/|$)/i.test(path); }
+function isProtectedMcpCall(body: any): boolean {
+  return body?.method === "tools/call" && JUDGMENT_MCP_TOOLS.has(body?.params?.name);
+}
+
 /** All aliases share one budget. Crawler user-agent strings and sessions never bypass it. */
 export function isJudgmentTraffic(req: Request): boolean {
   let path = (req.originalUrl || req.path || "").split("?")[0];
   try { path = decodeURIComponent(path); } catch { return false; }
-  if (req.method === "POST") return /^\/api\/search-history\/?$/i.test(path);
+  if (req.method === "POST") {
+    if (isMcpRoute(path)) {
+      if (/^\/api\/mcp\/(?:search_case_law|get_judgment|legal_research)\/?$/i.test(path)) return true;
+      return Array.isArray(req.body) ? req.body.some(isProtectedMcpCall) : isProtectedMcpCall(req.body);
+    }
+    return /^\/api\/(?:search-history|ai\/search-judgments)\/?$/i.test(path);
+  }
   if (!["GET", "HEAD"].includes(req.method)) return false;
   return /^\/api\/(?:case-law(?:\/|$)|citation-search(?:\/|$)|(?:public\/)?judgments(?:\/|$)|judgment-text(?:\/|$)|precedent-graph(?:\/|$))/i.test(path)
     || /^\/judgments?\//i.test(path);
@@ -222,17 +234,29 @@ export function createJudgmentTrafficLimiter(dependencies: {
   let total = 0;
   return async (req: Request, res: Response, next: NextFunction) => {
     if (!isJudgmentTraffic(req)) return next();
-    const userId = String((req.session as any)?.userId || "");
+    const mcpRequest = isMcpRoute((req.originalUrl || req.path || "").split("?")[0]);
+    // MCP ownership is established by API-key authentication, not browser cookies.
+    if (mcpRequest && !(req as any).mcpUserId) return next();
+    if (mcpRequest && Array.isArray(req.body)) return res.status(400).json({ message: "Send judgment tools as individual MCP requests." });
+    const userId = String((req as any).mcpUserId || (req.session as any)?.userId || "");
     // Express uses the configured trusted proxy chain. Do not trust a caller's
     // arbitrary cf-connecting-ip header to grant a fresh anonymous budget.
     const ip = String(req.ip || req.socket?.remoteAddress || "unknown").replace(/^::ffff:/, "");
-    const principal = userId ? `user:${userId}` : `ip:${ip}`;
+    const verification = (req as any).crawlerVerification as CrawlerVerificationResult | undefined;
+    const publicPage = /^\/(?:judgments?\/|api\/public\/judgments\/)/i.test((req.originalUrl || "").split("?")[0]);
+    // Require an actual verification result for Express's trusted client IP.
+    // A user-agent, isRealCrawler boolean, or forged CF header is insufficient.
+    const crawler = !userId && publicPage && verification?.verified === true &&
+      verification.ip.replace(/^::ffff:/, "") === ip &&
+      ["VERIFIED_CRAWLER", "VERIFIED_OPENAI"].includes(verification.status) &&
+      ["Googlebot", "Bingbot", "Applebot", "OAI-SearchBot"].includes(verification.crawlerType);
+    const principal = userId ? `user:${userId}` : crawler ? `crawler:${ip}` : `ip:${ip}`;
     const reject = (status: number, seconds: number, message: string) => {
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("Retry-After", Math.max(1, Math.ceil(seconds)));
       return res.status(status).json({ message, code: status === 429 ? "judgment_rate_limit" : "judgment_protection_unavailable" });
     };
-    const blockedUntil = Math.max(blocked.get(principal) || 0, blocked.get(`ip:${ip}`) || 0);
+    const blockedUntil = Math.max(blocked.get(principal) || 0, crawler ? 0 : blocked.get(`ip:${ip}`) || 0);
     if (blockedUntil > now()) return reject(429, (blockedUntil - now()) / 1000, "Judgment request limit reached. Please retry later.");
     if (total >= JUDGMENT_TRAFFIC_LIMITS.concurrentTotal || (inFlight.get(principal) || 0) >= JUDGMENT_TRAFFIC_LIMITS.concurrentPerPrincipal) {
       return reject(429, 2, "Too many simultaneous judgment requests. Please retry shortly.");
@@ -252,7 +276,7 @@ export function createJudgmentTrafficLimiter(dependencies: {
       const hash = (key: string) => createHash("sha256").update(key).digest("hex");
       const principalBuckets = [
         { key: `${hash(principal)}:minute`, max: userId ? JUDGMENT_TRAFFIC_LIMITS.userMinute : JUDGMENT_TRAFFIC_LIMITS.anonymousMinute, resetAt: minute },
-        { key: `${hash(principal)}:day`, max: userId ? JUDGMENT_TRAFFIC_LIMITS.userDay : JUDGMENT_TRAFFIC_LIMITS.anonymousDay, resetAt: day },
+        ...(!crawler ? [{ key: `${hash(principal)}:day`, max: userId ? JUDGMENT_TRAFFIC_LIMITS.userDay : JUDGMENT_TRAFFIC_LIMITS.anonymousDay, resetAt: day }] : []),
       ];
       const ipBuckets = userId ? [
         { key: `${hash(`ip:${ip}`)}:minute`, max: JUDGMENT_TRAFFIC_LIMITS.ipMinute, resetAt: minute },
@@ -270,7 +294,7 @@ export function createJudgmentTrafficLimiter(dependencies: {
           if (blocked.size >= 5000) blocked.delete(blocked.keys().next().value!);
           blocked.set(group.key, Math.max(...failed.map(bucket => bucket.resetAt)));
         }
-        recordSecurityEvent("rate_limit_exceeded", principal, { path: req.path, scope: "judgment-traffic" });
+        recordSecurityEvent("rate_limit_exceeded", principal, { path: mcpRequest ? "/api/mcp" : req.path, scope: "judgment-traffic" });
         release();
         return reject(429, (until - now()) / 1000, "Judgment request limit reached. Please retry later.");
       }
@@ -290,3 +314,11 @@ export function createJudgmentTrafficLimiter(dependencies: {
 }
 
 export const judgmentTrafficLimiter = createJudgmentTrafficLimiter();
+
+/** Called only after the transport has authenticated the API-key owner. */
+export async function allowMcpJudgmentRequest(req: Request, res: Response, userId: string): Promise<boolean> {
+  (req as any).mcpUserId = userId;
+  let allowed = false;
+  await judgmentTrafficLimiter(req, res, () => { allowed = true; });
+  return allowed;
+}

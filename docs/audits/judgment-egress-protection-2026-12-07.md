@@ -15,6 +15,12 @@ The judgment traffic middleware runs after session initialization and before the
 
 Counters use atomic PostgreSQL upserts in `judgment_request_budgets`, automatically created on first use. They persist across deploys and are shared across instances. The database role needs CREATE TABLE permission for initial setup. No live schema or account was changed while developing this patch. Expired inactive counters are cleaned periodically. Local caches of denied principals avoid repeated counter queries during a blocked storm. These are abuse ceilings, independent of subscription usage quotas.
 
+## MCP and verified crawler follow-up
+
+AI judgment search (`POST /api/ai/search-judgments`), REST MCP search/detail/research and JSON-RPC `search_case_law`, `get_judgment`, `legal_research`, and `get_precedent_graph` share the same account counters as browser reads. API-key authentication establishes the account before counting; browser cookies cannot substitute a different principal. MCP initialization and tool listing are not judgment reads. Protected JSON-RPC batches are rejected before dispatch so a single counted request cannot execute several reads. Monthly quotas still apply separately. API key values are not written into rate-limit security-event paths.
+
+On public judgment pages only, verified Googlebot, Bingbot, Applebot and OAI-SearchBot requests retain the 20/minute and concurrency limits but omit the anonymous 200/day ceiling. The exemption requires the crawler-verification result's IP to match Express's trusted client IP. User-Agent strings, a standalone crawler boolean, training-bot identity or a conflicting CF header cannot grant it. Accounts remain capped even if the request comes from a verified crawler address. This improves indexing allowance without creating an unlimited burst bypass.
+
 ## Database reads
 
 `getJudgmentDetail` selects the chosen text body once, preserving the existing response fields. It fetches at most 25 outgoing and 25 incoming citation links; `citations.truncated` reports omitted links. Neighbour identity checks use at most 4,000 characters per record, rather than 16,000 for an unlimited number of records. Records whose identity cannot be established remain unlinked; no trust is inferred from a stored verification flag alone.

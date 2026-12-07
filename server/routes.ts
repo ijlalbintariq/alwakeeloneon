@@ -1,4 +1,4 @@
-import { judgmentTrafficLimiter } from "./middleware/rate-limiter";
+import { judgmentTrafficLimiter, allowMcpJudgmentRequest } from "./middleware/rate-limiter";
 import { reviewOutputQuality } from "./output-quality";
 import { renderMcpPublicInfo } from "./mcp-public-info";
 import { MCP_COLLECTION_SNAPSHOT, MCP_INFO_URL, MCP_PUBLIC_TOOLS } from "../shared/mcp-public-info";
@@ -24080,7 +24080,7 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
 
       req.mcpUserId = apiKeyRecord.userId;
       req.mcpApiKeyId = apiKeyRecord.id;
-      next();
+      return judgmentTrafficLimiter(req, res, next);
     } catch (err) {
       res.status(500).json({ error: "Internal authentication error" });
     }
@@ -24556,6 +24556,8 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
         res.setHeader("WWW-Authenticate", 'Bearer resource_metadata="https://www.alwakeelo.com/.well-known/oauth-authorization-server"');
         return res.status(401).json({ error: "Invalid or inactive API key." });
       }
+
+      if (!await allowMcpJudgmentRequest(req, res, apiKeyRecord.userId)) return;
 
       // Update lastUsedAt timestamp asynchronously
       db.update(apiKeys)

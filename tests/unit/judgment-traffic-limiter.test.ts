@@ -91,3 +91,63 @@ test("database failure fails closed; suspended sessions cannot read judgments", 
     assert.equal(res.statusCode, banned ? 403 : 503);
   }
 });
+
+test("AI, REST MCP and JSON-RPC judgment tools share the browser account budget", async () => {
+  const now = () => 1000;
+  const limiter = createJudgmentTrafficLimiter({ now, consume: store(now), isBanned: async () => false });
+  for (let i = 0; i < 21; i++) {
+    const variants = ["/api/judgments/x", "/api/ai/search-judgments", "/api/mcp/get_judgment", "/api/mcp", "/mcp/key"];
+    const path = variants[i % variants.length];
+    const req = request("owner", path, `192.0.2.${i}`, i % 5 === 0 ? "GET" : "POST");
+    if (path.includes("mcp")) { req.session.userId = "another-browser"; req.mcpUserId = "owner"; req.body = { method: "tools/call", params: { name: i % 2 ? "search_case_law" : "get_judgment" } }; }
+    const res = response(); let allowed = false;
+    await limiter(req, res as any, () => { allowed = true; }); res.emit("finish");
+    assert.equal(allowed, i < 20);
+  }
+});
+
+test("MCP transport authentication precedes counting, batches cannot multiply reads, and discovery is uncharged", async () => {
+  let counted = 0;
+  const limiter = createJudgmentTrafficLimiter({ consume: async buckets => { counted++; return new Set(buckets.map(b => b.key)); }, isBanned: async () => false });
+  const req = request("browser", "/api/mcp", "192.0.2.1", "POST");
+  req.body = { method: "tools/call", params: { name: "get_judgment" } };
+  await limiter(req, response() as any, () => {});
+  assert.equal(counted, 0, "Global middleware waits for API key identity");
+  req.mcpUserId = "key-owner";
+  for (const body of [{ method: "initialize" }, { method: "tools/list" }, { method: "notifications/initialized" }]) {
+    req.body = body; await limiter(req, response() as any, () => {});
+  }
+  assert.equal(counted, 0);
+  req.body = [{ method: "tools/call", params: { name: "get_judgment" } }, { method: "tools/call", params: { name: "get_judgment" } }];
+  const res = response();
+  await limiter(req, res as any, () => assert.fail("Batch must not dispatch"));
+  assert.equal(res.statusCode, 400); assert.equal(counted, 0);
+});
+
+test("only verified search crawlers at the trusted IP omit daily caps; burst protection stays", async () => {
+  for (const type of ["verified", "spoofed-agent", "wrong-ip", "training-bot", "private-endpoint"]) {
+    let time = 1000;
+    const captured: JudgmentRequestBucket[][] = [];
+    const consume = store(() => time);
+    const limiter = createJudgmentTrafficLimiter({ now: () => time, consume: async buckets => { captured.push(buckets); return consume(buckets); }, isBanned: async () => false });
+    const req = request("", type === "private-endpoint" ? "/api/judgments/x" : "/api/public/judgments/x");
+    req.headers["user-agent"] = "Googlebot";
+    req.isRealCrawler = true;
+    if (type !== "spoofed-agent") req.crawlerVerification = { verified: true, status: "VERIFIED_CRAWLER", crawlerType: type === "training-bot" ? "GPTBot" : "Googlebot", ip: type === "wrong-ip" ? "203.0.113.5" : req.ip };
+    for (let i = 0; i < 201; i++) {
+      if (i % 20 === 0) time += 60000;
+      const res = response(); let allowed = false;
+      await limiter(req, res as any, () => { allowed = true; }); res.emit("finish");
+      assert.equal(allowed, type === "verified" || i < 200, type);
+    }
+    assert.equal(captured[0].length, type === "verified" ? 1 : 2);
+    if (type === "verified") {
+      time += 60000;
+      for (let i = 0; i < 21; i++) {
+        const res = response(); let allowed = false;
+        await limiter(req, res as any, () => { allowed = true; }); res.emit("finish");
+        assert.equal(allowed, i < 20, "Verified crawlers retain minute cap");
+      }
+    }
+  }
+});

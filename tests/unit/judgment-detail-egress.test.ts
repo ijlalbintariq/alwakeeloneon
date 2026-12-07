@@ -54,3 +54,16 @@ test("protection is installed after sessions and before judgment handlers", () =
   assert.ok(installed < routes.indexOf('app.get("/api/judgments/:id"'));
   assert.ok(installed < routes.indexOf('app.get(["/judgment/:slug"'));
 });
+
+test("both public MCP transports apply account protection after key authentication and before dispatch", () => {
+  const text = fs.readFileSync(new URL("../../server/routes.ts", import.meta.url), "utf8");
+  const restStart = text.indexOf("async function verifyMcpToken(");
+  const restEnd = text.indexOf('app.get("/api/mcp/openapi.json"', restStart);
+  const rest = text.slice(restStart, restEnd);
+  assert.ok(rest.indexOf("req.mcpUserId = apiKeyRecord.userId") < rest.indexOf("return judgmentTrafficLimiter(req, res, next)"));
+  assert.ok(rest.includes("return judgmentTrafficLimiter(req, res, next)"));
+  const transport = text.slice(text.indexOf('// ── MCP Unified Route'));
+  const guard = transport.indexOf("if (!await allowMcpJudgmentRequest(req, res, apiKeyRecord.userId)) return;");
+  assert.ok(guard > transport.indexOf("await storage.getApiKeyByHash(keyHash)"));
+  assert.ok(guard < transport.indexOf("await transport.handleRequest(req, res, req.body)"));
+});
