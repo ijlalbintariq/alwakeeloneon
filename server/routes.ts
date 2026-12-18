@@ -23402,7 +23402,7 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
       const userId = getUserId(req);
       if (!userId) return res.status(401).json({ message: "Unauthorized" });
 
-      const { isSafepayConfigured, createPaymentSession, generateCheckoutUrl, calculatePlanAmount } = await import("./safepay");
+      const { isSafepayConfigured, createPaymentSession, generateCheckoutUrl, calculatePlanAmount, scheduleCheckoutReconciliation } = await import("./safepay");
       if (!isSafepayConfigured()) {
         return res.status(503).json({ message: "Payment gateway is not configured" });
       }
@@ -23469,6 +23469,7 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
         autoRenew: Boolean(autoRenew),
       });
 
+      scheduleCheckoutReconciliation();
       console.log(`[Safepay] Created payment session: tracker=${session.tracker}, plan=${planKey}, cycle=${billingCycle}, amount=PKR ${amountPkr}, autoRenew=${!!autoRenew}`);
 
       res.json({ checkoutUrl, tracker: session.tracker, amountPkr });

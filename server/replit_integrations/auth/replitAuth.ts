@@ -39,6 +39,8 @@ export function getSession() {
       createTableIfMissing: false,
       ttl: sessionTtl,
       tableName: "sessions",
+      // Session reads enforce expiry independently of physical cleanup.
+      pruneSessionInterval: 24 * 60 * 60,
     });
   } else {
     const MemoryStore = createMemoryStore(session);

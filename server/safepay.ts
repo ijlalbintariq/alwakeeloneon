@@ -385,21 +385,40 @@ export async function reconcileAllPendingPayments(): Promise<void> {
   }
 }
 
-let reconcilerTimer: NodeJS.Timeout | null = null;
+// Hourly and checkout timers can coincide. Avoid verifying the same batch twice.
+let recoveryRunning = false;
+function runPaymentRecovery(): void {
+  if (recoveryRunning) return;
+  recoveryRunning = true;
+  reconcileAllPendingPayments().catch(() => {}).finally(() => {
+    recoveryRunning = false;
+  });
+}
 
-/**
- * Starts a background periodic worker that polls pending payments every 5 minutes
- * so no payment is ever missed even if the user drops off and webhooks fail.
- */
+let reconcilerTimer: NodeJS.Timeout | null = null;
+let checkoutRetry: NodeJS.Timeout | null = null;
+
+// Keep the quick recovery check tied to real checkouts. Coalesce bursts.
+export function scheduleCheckoutReconciliation(): void {
+  if (!reconcilerTimer || checkoutRetry) return;
+  checkoutRetry = setTimeout(() => {
+    checkoutRetry = null;
+    runPaymentRecovery();
+  }, 5 * 60 * 1000);
+  checkoutRetry.unref();
+}
+
+// Recover missed webhooks after restarts and delayed payments.
 export function startSafepayReconcilerWorker(): void {
-  if (reconcilerTimer) return;
-  console.log("[Safepay Worker] Background payment reconciler started (interval: 5 minutes)");
+  if (reconcilerTimer || !isSafepayConfigured()) return;
+  console.log("[Safepay Worker] Hourly payment recovery enabled");
   setTimeout(() => {
-    reconcileAllPendingPayments().catch(() => {});
+    runPaymentRecovery();
   }, 15_000);
 
   reconcilerTimer = setInterval(() => {
-    reconcileAllPendingPayments().catch(() => {});
-  }, 5 * 60 * 1000);
+    runPaymentRecovery();
+  }, 60 * 60 * 1000);
+  reconcilerTimer.unref();
 }
 
