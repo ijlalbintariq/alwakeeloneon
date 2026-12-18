@@ -334,37 +334,17 @@ test("OpenAI Crawler Verification Suite", async (t) => {
     finish();
   });
 
-  await t.test("Section 5 Audit: robots.txt allows OAI-SearchBot, ChatGPT-User, and GPTBot", async () => {
-    // Generate robots.txt content identically to server/routes.ts
-    const CANONICAL = "https://www.alwakeelo.com";
-    const robots = [
-      "User-agent: *",
-      "Allow: /",
-      "",
-      "User-agent: OAI-SearchBot",
-      "Allow: /",
-      "",
-      "User-agent: ChatGPT-User",
-      "Allow: /",
-      "",
-      "User-agent: GPTBot",
-      "Allow: /",
-      "",
-      "User-agent: Bytespider",
-      "Disallow: /",
-      "",
-      "User-agent: PetalBot",
-      "Disallow: /",
-      "",
-      "User-agent: Amazonbot",
-      "Disallow: /",
-      "",
-      `Sitemap: ${CANONICAL}/sitemap.xml`,
-    ].join("\n") + "\n";
-
-    assert.ok(robots.includes("User-agent: OAI-SearchBot\nAllow: /"));
-    assert.ok(robots.includes("User-agent: ChatGPT-User\nAllow: /"));
-    assert.ok(robots.includes("User-agent: GPTBot\nAllow: /"));
+  await t.test("Search and user fetches stay open while bulk bots skip judgments", async () => {
+    const { blockBulkCrawl } = await import("../../server/bulk-crawl");
+    for (const path of ["/judgment/abc", "/api/public/judgments/abc", "/sitemap-judgments-1.xml"]) {
+      for (const agent of ["Googlebot", "Bingbot", "ChatGPT-User", "OAI-SearchBot", "Mozilla/5.0"]) {
+        assert.equal(blockBulkCrawl(path, agent), false);
+      }
+      for (const agent of ["GPTBot/1.2", "ClaudeBot", "Bytespider", "CCBot/2.0"]) {
+        assert.equal(blockBulkCrawl(path, agent), true);
+      }
+    }
+    assert.equal(blockBulkCrawl("/api/safepay/verify", "GPTBot"), false);
   });
 
   await t.test("Section 5 Audit: Verified crawler bypasses public judgment rate limit but NEVER bypasses auth", async () => {

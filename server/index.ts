@@ -1,5 +1,6 @@
 import "./load-env";
 import "./proxy-env";
+import { blockBulkCrawl } from "./bulk-crawl";
 import fs from "fs";
 import path from "path";
 import express, { type Request, Response, NextFunction } from "express";
@@ -37,6 +38,13 @@ app.use(
 
 app.use(express.urlencoded({ extended: false, limit: "10mb" }));
 
+// Decline declared bulk crawlers before session or judgment budget queries.
+app.use((req, res, next) => {
+  if (["GET", "HEAD"].includes(req.method) && blockBulkCrawl(req.path, req.get("user-agent") || "")) {
+    return res.status(403).set("Cache-Control", "no-store").end();
+  }
+  next();
+});
 app.use(crawlerVerificationMiddleware);
 
 app.use((req, res, next) => {

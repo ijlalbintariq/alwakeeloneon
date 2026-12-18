@@ -1,3 +1,4 @@
+import { judgmentMaps } from "./judgment-map-cache";
 /**
  * Dynamic sitemap for alwakeelo.com.
  *
@@ -37,6 +38,7 @@ const countCache = new Map<string, CachedCount>();
 
 export function clearSitemapCache(): void {
   countCache.clear();
+  judgmentMaps.clear();
 }
 
 async function cachedCount(key: string, loader: () => Promise<number>): Promise<number> {
@@ -194,28 +196,30 @@ export async function handleSitemapJudgments(req: Request, res: Response): Promi
   if (n == null) return void res.status(404).type("text/plain").send("Invalid sitemap page");
 
   try {
-    const offset = (n - 1) * PAGE_SIZE;
-    const rows = await db
-      .select({ id: judgments.id, updatedAt: judgments.updatedAt })
-      .from(judgments)
-      .where(indexableJudgmentCandidateFilter)
-      .orderBy(desc(judgments.decisionDate), asc(judgments.id))
-      .limit(PAGE_SIZE)
-      .offset(offset);
+    const body = await judgmentMaps.get(String(n), async () => {
+      const offset = (n - 1) * PAGE_SIZE;
+      const rows = await db
+        .select({ id: judgments.id, updatedAt: judgments.updatedAt })
+        .from(judgments)
+        .where(indexableJudgmentCandidateFilter)
+        .orderBy(desc(judgments.decisionDate), asc(judgments.id))
+        .limit(PAGE_SIZE)
+        .offset(offset);
 
-    if (rows.length === 0) return void res.status(404).type("text/plain").send("Sitemap page out of range");
+      if (rows.length === 0) return null;
 
-    const origin = siteOrigin(req);
-    const confirmed = await getIndexableJudgmentIds(rows.map((row: { id: string }) => row.id));
-    const blocks = rows.filter((row: { id: string }) => confirmed.has(row.id)).map((row: { id: string; updatedAt: Date | null }) =>
-      urlBlock(`${origin}/judgment/${row.id}`, isoDate(row.updatedAt), "yearly", "0.6"),
-    );
-    const body =
-      `<?xml version="1.0" encoding="UTF-8"?>\n` +
-      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-      blocks.join("\n") +
-      `\n</urlset>\n`;
-
+      const origin = siteOrigin(req);
+      const confirmed = await getIndexableJudgmentIds(rows.map((row: { id: string }) => row.id));
+      const blocks = rows.filter((row: { id: string }) => confirmed.has(row.id)).map((row: { id: string; updatedAt: Date | null }) =>
+        urlBlock(`${origin}/judgment/${row.id}`, isoDate(row.updatedAt), "yearly", "0.6"),
+      );
+      return (
+        `<?xml version="1.0" encoding="UTF-8"?>\n` +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+        blocks.join("\n") +
+        `\n</urlset>\n`);
+    });
+    if (!body) return void res.status(404).type("text/plain").send("Sitemap page out of range");
     res.setHeader("Cache-Control", "public, max-age=21600, s-maxage=21600"); // 6h
     res.type("application/xml").send(body);
   } catch (err) {
@@ -226,20 +230,22 @@ export async function handleSitemapJudgments(req: Request, res: Response): Promi
 
 export async function handleSitemapJudgmentsPriority(req: Request, res: Response): Promise<void> {
   try {
-    const origin = siteOrigin(req);
-    // Curated historical candidates still require current identity validation.
-    const filePath = path.resolve(process.cwd(), "shared/priority-judgments.json");
-    const priorityJudgments: Array<{ id: string; clicks: number; impressions: number }> = JSON.parse(
-      fs.readFileSync(filePath, "utf8")
-    );
+    const body = await judgmentMaps.get("priority", async () => {
+      const origin = siteOrigin(req);
+      // Curated historical candidates still require current identity validation.
+      const filePath = path.resolve(process.cwd(), "shared/priority-judgments.json");
+      const priorityJudgments: Array<{ id: string; clicks: number; impressions: number }> = JSON.parse(
+        fs.readFileSync(filePath, "utf8")
+      );
 
-    const blocks = await listedJudgmentBlocks(priorityJudgments.map(row => row.id), origin, "weekly", "1.0");
-    const body =
-      `<?xml version="1.0" encoding="UTF-8"?>\n` +
-      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-      blocks.join("\n") +
-      `\n</urlset>\n`;
-
+      const blocks = await listedJudgmentBlocks(priorityJudgments.map(row => row.id), origin, "weekly", "1.0");
+      return (
+        `<?xml version="1.0" encoding="UTF-8"?>\n` +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+        blocks.join("\n") +
+        `\n</urlset>\n`);
+    });
+    if (!body) return void res.status(404).type("text/plain").send("Sitemap page out of range");
     res.setHeader("Cache-Control", "public, max-age=21600, s-maxage=21600"); // 6h
     res.type("application/xml").send(body);
   } catch (err) {
@@ -250,20 +256,22 @@ export async function handleSitemapJudgmentsPriority(req: Request, res: Response
 
 export async function handleSitemapJudgmentsTier2(req: Request, res: Response): Promise<void> {
   try {
-    const origin = siteOrigin(req);
-    // The file's historical dates are not evidence of a page modification.
-    const filePath = path.resolve(process.cwd(), "shared/tier2-judgments.json");
-    const tier2Judgments: Array<{ id: string; date?: string }> = JSON.parse(
-      fs.readFileSync(filePath, "utf8")
-    );
+    const body = await judgmentMaps.get("tier2", async () => {
+      const origin = siteOrigin(req);
+      // The file's historical dates are not evidence of a page modification.
+      const filePath = path.resolve(process.cwd(), "shared/tier2-judgments.json");
+      const tier2Judgments: Array<{ id: string; date?: string }> = JSON.parse(
+        fs.readFileSync(filePath, "utf8")
+      );
 
-    const blocks = await listedJudgmentBlocks(tier2Judgments.map(row => row.id), origin, "monthly", "0.8");
-    const body =
-      `<?xml version="1.0" encoding="UTF-8"?>\n` +
-      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-      blocks.join("\n") +
-      `\n</urlset>\n`;
-
+      const blocks = await listedJudgmentBlocks(tier2Judgments.map(row => row.id), origin, "monthly", "0.8");
+      return (
+        `<?xml version="1.0" encoding="UTF-8"?>\n` +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+        blocks.join("\n") +
+        `\n</urlset>\n`);
+    });
+    if (!body) return void res.status(404).type("text/plain").send("Sitemap page out of range");
     res.setHeader("Cache-Control", "public, max-age=86400, s-maxage=86400"); // 24h
     res.type("application/xml").send(body);
   } catch (err) {

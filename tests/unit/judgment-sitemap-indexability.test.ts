@@ -1,3 +1,4 @@
+import { JudgmentMapCache } from "../../server/judgment-map-cache";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -42,7 +43,7 @@ function mockDb(batches: any[][]) {
 }
 const helperDeps = { and, eq, inArray, sql, judgments, courtsRef, assessJudgmentIdentity, indexableJudgmentCandidateFilter };
 const compileHelper = (db: any) => compile("server/judgment-indexability.ts", "getIndexableJudgmentIds", { ...helperDeps, db });
-const sitemapFunction = (name: string, deps: Record<string, any>) => compile("server/sitemap.ts", name, deps);
+const sitemapFunction = (name: string, deps: Record<string, any>) => compile("server/sitemap.ts", name, { judgmentMaps: new JudgmentMapCache(), ...deps });
 const xmlEscape = sitemapFunction("xmlEscape", {});
 const isoDate = sitemapFunction("isoDate", {});
 const urlBlock = sitemapFunction("urlBlock", { xmlEscape });
@@ -142,4 +143,15 @@ test("curated priority and tier2 use current confirmed IDs and actual modificati
     assert.equal(res.statusCode, 500);
     assert.doesNotMatch(res.body, /<loc>/);
   }
+});
+
+test("sitemaps reuse verified XML, clear on invalidation and retry failed builds", async () => {
+  const cache = new JudgmentMapCache();
+  let builds = 0;
+  const build = async () => String(++builds);
+  assert.deepEqual(await Promise.all([cache.get("1", build), cache.get("1", build)]), ["1", "1"]);
+  assert.equal(await cache.get("1", build), "1");
+  cache.clear();
+  await assert.rejects(cache.get("1", async () => { throw Error("offline"); }));
+  assert.equal(await cache.get("1", build), "2");
 });
