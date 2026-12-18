@@ -872,7 +872,7 @@ export function serveStatic(app: Express) {
         };
         const schemaMarkup = `<script type="application/ld+json">\n${serializeJsonLd(schema)}\n</script>\n<script type="application/ld+json">\n${serializeJsonLd(breadcrumb)}\n</script>`;
         customMeta = {
-          title: `${article.title} | Al Wakeelo Legal Guides`,
+          title: `${article.title} | Al Wakeelo`,
           description: article.summary,
           index: true,
           schemaMarkup,

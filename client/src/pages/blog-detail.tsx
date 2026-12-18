@@ -12,7 +12,7 @@ export default function BlogDetailPage() {
   const article = BLOG_ARTICLES.find((a) => a.slug === slug);
 
   useDocumentHead({
-    title: article ? `${article.title} | Al Wakeelo Legal Guides` : "Legal Guide | Al Wakeelo",
+    title: article ? `${article.title} | Al Wakeelo` : "Legal Guide | Al Wakeelo",
     description: article ? article.summary : "Read comprehensive Pakistani legal guides on Al Wakeelo.",
     path: slug ? `/blog/${slug}` : undefined,
   });

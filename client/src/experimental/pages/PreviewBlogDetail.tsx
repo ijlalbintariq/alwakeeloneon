@@ -16,7 +16,7 @@ export default function PreviewBlogDetail() {
   const publishedDate = article?.publishedAt;
 
   useDocumentHead({
-    title: article ? `${article.title} | Al Wakeelo Legal Guides` : "Legal Guide | Al Wakeelo",
+    title: article ? `${article.title} | Al Wakeelo` : "Legal Guide | Al Wakeelo",
     description: article ? article.summary : "Read comprehensive Pakistani legal guides on Al Wakeelo.",
     path: slug ? `/blog/${slug}` : undefined,
     index: !!article,

@@ -1,13 +1,22 @@
 # Allow search engines and respectful AI crawlers
 User-agent: *
 Allow: /
+Disallow: /api/public/judgments/*/pdf
+Disallow: /api/judgments/*/pdf
 
 # ChatGPT search discovery (separate from GPTBot training access)
 User-agent: OAI-SearchBot
 Allow: /
+Disallow: /api/public/judgments/*/pdf
+Disallow: /api/judgments/*/pdf
+
+User-agent: ChatGPT-User
+Allow: /
 
 User-agent: PerplexityBot
 Allow: /
+Disallow: /api/public/judgments/*/pdf
+Disallow: /api/judgments/*/pdf
 
 # Block aggressive scrapers that spam database without providing search traffic
 User-agent: Bytespider

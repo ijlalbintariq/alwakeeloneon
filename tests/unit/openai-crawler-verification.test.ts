@@ -344,6 +344,13 @@ test("OpenAI Crawler Verification Suite", async (t) => {
         assert.equal(blockBulkCrawl(path, agent), true);
       }
     }
+    for (const agent of ["Googlebot", "Bingbot", "OAI-SearchBot"]) {
+      assert.equal(blockBulkCrawl("/api/public/judgments/abc/pdf", agent), true);
+      assert.equal(blockBulkCrawl("/api/judgments/abc/pdf/", agent), true);
+    }
+    for (const agent of ["ChatGPT-User", "Mozilla/5.0"]) {
+      assert.equal(blockBulkCrawl("/api/public/judgments/abc/pdf", agent), false);
+    }
     assert.equal(blockBulkCrawl("/api/safepay/verify", "GPTBot"), false);
   });
 

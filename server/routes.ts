@@ -8238,9 +8238,13 @@ app.post("/api/admin/blogs/generate", async (req: any, res) => {
     const robots = [
       "User-agent: *",
       "Allow: /",
+      "Disallow: /api/public/judgments/*/pdf",
+      "Disallow: /api/judgments/*/pdf",
       "",
       "User-agent: OAI-SearchBot",
       "Allow: /",
+      "Disallow: /api/public/judgments/*/pdf",
+      "Disallow: /api/judgments/*/pdf",
       "",
       "User-agent: ChatGPT-User",
       "Allow: /",

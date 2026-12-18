@@ -97,6 +97,8 @@ If a trial is delayed excessively through no fault of the accused, the third pro
 - **In non-capital cases:** If the accused has been detained for more than **one year** without trial completion.
 - **In capital cases:** If the accused has been detained for more than **two years** without trial completion.
 *(Exceptions apply to hardened, dangerous, or desperate criminals).*
+
+Related guide: [Section 497 CrPC and further inquiry](/blog/crpc-497)
 `
   },
   {
@@ -530,13 +532,13 @@ To legally access a deceased person's bank accounts, shares, or movable assets, 
   },
   {
     slug: "consumer-protection-laws-pakistan",
-    title: "Consumer Protection Laws in Pakistan: Filing Complaints and Claiming Compensation",
+    title: "How to File a Consumer Complaint in Pakistan",
     category: "Consumer Law",
-    summary: "Know your rights as a consumer in Pakistan — defective products, unfair trade practices, misleading advertisements, and how to file complaints before Provincial Consumer Courts for swift redress.",
+    summary: "Find the steps for documenting a faulty product or poor service, contacting the seller and preparing a consumer court complaint.",
 
     publishedAt: "2026-06-19",
     readTime: "8 min read",
-    content: `# Consumer Protection Laws in Pakistan: Filing Complaints and Claiming Compensation
+    content: `# How to File a Consumer Complaint in Pakistan
 
 Consumer protection legislation in Pakistan has grown significantly in recent years, giving ordinary citizens a powerful and accessible legal mechanism to challenge exploitative business practices. Each province has enacted its own Consumer Protection Act, with dedicated **Consumer Courts** that provide faster resolution than traditional civil courts.
 
@@ -1063,16 +1065,19 @@ A Power of Attorney is not permanent and can be revoked by the Principal at any 
 * **Automatic Revocation:** A POA is automatically terminated upon:
   - The death of the Principal or the Agent.
   - The mental incapacity or bankruptcy of the Principal.
-  - The completion of the specific task (in case of an SPA).`
+  - The completion of the specific task (in case of an SPA).
+
+Related guide: [Property gifts and Hiba registration](/blog/understanding-property-gift-hiba-laws-pakistan)
+`
   },
   {
     slug: "understanding-property-gift-hiba-laws-pakistan",
-    title: "Understanding Property Transfer as Gift (Hiba) under Pakistani Law",
+    title: "Hiba in Pakistan: Property Gifts and Registration",
     category: "Property Law",
-    summary: "A comprehensive legal guide on transferring property as a gift (Hiba) in Pakistan, covering key requirements under Islamic law, registration processes, stamp duty, and conditions for revocation.",
+    summary: "Compare oral and written property gifts in Pakistan. Read about declaration, acceptance, possession, registration and disputes over revocation.",
     publishedAt: "2026-06-19",
     readTime: "8 min read",
-    content: `# Understanding Property Transfer as Gift (Hiba) under Pakistani Law
+    content: `# Hiba in Pakistan: Property Gifts and Registration
 
 In Pakistan, transferring property as a gift is legally termed **Hiba**. Unlike standard commercial property sales, the transfer of property through Hiba is primarily governed by personal laws (Islamic jurisprudence for Muslims) and procedural laws under the **Transfer of Property Act, 1882** and the **Registration Act, 1908**.
 
@@ -2148,16 +2153,47 @@ A well-drafted lease agreement is essential for protecting the rights of both la
   },
   {
     slug: "affidavit-format-pakistan",
-    title: "Affidavit Format in Pakistan: Writing Guide & Standard Templates",
+    title: "Affidavit Format in Pakistan With Sample Verification",
     category: "Legal Drafting",
-    summary: "A step-by-step guide to drafting affidavits in Pakistan under the Oaths Act 1873, complete with correct verification clauses and format guidelines.",
+    summary: "Use a sample affidavit with numbered facts, a verification clause and signature lines. See how to adapt each section and check for common mistakes.",
     publishedAt: "2026-07-15",
     readTime: "8 min read",
-    content: `# Affidavit Format in Pakistan: Writing Guide & Standard Templates
+    content: `# Affidavit Format in Pakistan With Sample Verification
 
-An affidavit is a written statement of facts voluntarily made by an individual, known as the deponent, under oath or affirmation before a person legally authorized to administer oaths. In Pakistan, the legal framework governing affidavits is primarily derived from the **Oaths Act, 1873** (Act X of 1873), read with the **Civil Procedure Code (CPC), 1908**, and relevant rules framed by the High Courts. Affidavits are indispensable in judicial proceedings, administrative matters, property transactions, and commercial dealings. A correctly drafted affidavit ensures admissibility in evidence, avoids perjury risks, and upholds the integrity of the legal process.
+## Standard Affidavit Template (General Purpose)
 
-This comprehensive guide provides a step-by-step approach to drafting affidavits in Pakistan, including the correct verification clause, formatting requirements, and standard templates.
+Replace the bracketed details and match the paragraph numbers in the verification clause to your own facts. Check whether the receiving office or court requires a particular form.
+
+\`\`\`
+IN THE HONOURABLE [NAME OF COURT/ AUTHORITY]
+[Case Title/ Application No.]
+
+AFFIDAVIT
+
+I, [Full Name], son of [Father’s Name], aged [years], [occupation], resident of [complete address], do hereby solemnly affirm and state as follows:
+
+1. That I am the [relationship/ capacity] of [person/ property], and am fully conversant with the facts stated herein.
+
+2. That [state fact 1 – e.g., I am the owner of property bearing Khasra No. __, situated at __].
+
+3. That [state fact 2 – e.g., I have never transferred or alienated the said property to any person].
+
+4. That [state fact 3 – e.g., I am filing this affidavit in support of my application for __].
+
+5. That [any additional facts].
+
+VERIFICATION
+
+I, [Name], the deponent above named, do hereby verify that the contents of paragraphs 1, 2, and 3 are true to my personal knowledge, and paragraphs 4 and 5 are based on information received from [source], which I believe to be true. Nothing material has been concealed. Verified at [place] on this [date].
+
+[Signature of Deponent]
+
+SWORN before me at [place] on this [date].
+
+[Signature]
+[Name and Designation of Oath Commissioner]
+[Official Seal]
+\`\`\`
 
 ---
 
@@ -2259,43 +2295,6 @@ Use the standard verification clause as provided above. Ensure that the deponent
 ### Step 6: File or Submit
 - In court proceedings, the affidavit is filed along with the relevant application or petition.
 - For administrative purposes, it is submitted to the concerned department (e.g., NADRA, Excise and Taxation, Revenue Authority).
-
----
-
-## Standard Affidavit Template (General Purpose)
-
-Below is a standard template compliant with the Oaths Act, 1873, and High Court Rules.
-
-\`\`\`
-IN THE HONOURABLE [NAME OF COURT/ AUTHORITY]
-[Case Title/ Application No.]
-
-AFFIDAVIT
-
-I, [Full Name], son of [Father’s Name], aged [years], [occupation], resident of [complete address], do hereby solemnly affirm and state as follows:
-
-1. That I am the [relationship/ capacity] of [person/ property], and am fully conversant with the facts stated herein.
-
-2. That [state fact 1 – e.g., I am the owner of property bearing Khasra No. __, situated at __].
-
-3. That [state fact 2 – e.g., I have never transferred or alienated the said property to any person].
-
-4. That [state fact 3 – e.g., I am filing this affidavit in support of my application for __].
-
-5. That [any additional facts].
-
-VERIFICATION
-
-I, [Name], the deponent above named, do hereby verify that the contents of paragraphs 1, 2, and 3 are true to my personal knowledge, and paragraphs 4 and 5 are based on information received from [source], which I believe to be true. Nothing material has been concealed. Verified at [place] on this [date].
-
-[Signature of Deponent]
-
-SWORN before me at [place] on this [date].
-
-[Signature]
-[Name and Designation of Oath Commissioner]
-[Official Seal]
-\`\`\`
 
 ---
 
@@ -2511,7 +2510,10 @@ A POA can be revoked by:
 
 Drafting a Power of Attorney in Pakistan requires careful attention to legal formalities, stamp duty, and registration requirements. Whether you opt for a General or Special Power of Attorney, ensure the document is precise, witnessed properly, and registered when dealing with immovable property. Consulting a qualified legal practitioner is strongly recommended, especially for complex transactions or cross-border matters. A well-drafted POA protects your interests, prevents disputes, and ensures smooth delegation of authority under Pakistani law.
 
-*Disclaimer: This guide provides general legal information and does not constitute legal advice. Laws and stamp duties may vary by province and are subject to change. Always consult a licensed advocate for your specific situation.*`
+*Disclaimer: This guide provides general legal information and does not constitute legal advice. Laws and stamp duties may vary by province and are subject to change. Always consult a licensed advocate for your specific situation.*
+
+Related guide: [Sample affidavit and verification clause](/blog/affidavit-format-pakistan)
+`
   },
   {
     slug: "ai-for-legal-drafting",
@@ -3645,7 +3647,10 @@ The Supreme Court of Pakistan and High Courts have consistently emphasized the i
 
 Drafting a legal notice in Pakistan requires a thorough understanding of the relevant laws, procedural requirements, and judicial precedents. Whether you are dealing with a breach of contract, defamation, or debt recovery, a well-structured notice can save time, money, and legal hassle. Always consult a qualified lawyer to ensure compliance with the Civil Procedure Code 1908, Contract Act 1872, Defamation Ordinance 2002, and other applicable statutes. Use the templates provided as a starting point, but tailor them to your specific case for maximum legal effectiveness.
 
-*Disclaimer: This article is for informational purposes only and does not constitute legal advice. For specific legal matters, consult a licensed advocate in Pakistan.*`
+*Disclaimer: This article is for informational purposes only and does not constitute legal advice. For specific legal matters, consult a licensed advocate in Pakistan.*
+
+Related guide: [How to file a consumer complaint](/blog/consumer-protection-laws-pakistan)
+`
   },
   {
     slug: "partnership-deed-drafting",
@@ -5829,9 +5834,9 @@ Bail in 302 cases is governed by the prohibitory clause of Section 497 CrPC. Bai
   },
   {
     slug: "crpc-497",
-    title: "Section 497 CrPC: Grounds for Bail in Non-Bailable Offences",
+    title: "Section 497 CrPC: Bail in Non-Bailable Offences",
     category: "Statutory Hub",
-    summary: "A complete practitioner's breakdown of Section 497 CrPC. Covers the prohibitory clause, rule of 'further inquiry', statutory delay, and landmark judgments governing bail in Pakistan.",
+    summary: "Read about Section 497 CrPC in Pakistan, including the prohibitory clause, further inquiry under 497(2), statutory delay and Supreme Court cases.",
     publishedAt: "2026-09-13",
     readTime: "10 min read",
     content: `## Section 497 CrPC: Bail in Non-Bailable Offences
