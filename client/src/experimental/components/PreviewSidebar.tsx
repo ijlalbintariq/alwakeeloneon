@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
+import { preloadWorkspacePage } from "../workspace-page-imports";
 import {
   Scale,
   LayoutDashboard,
@@ -335,10 +336,13 @@ export const PreviewSidebar: React.FC<PreviewSidebarProps> = ({
                   );
                 }
 
+                const href = isLocked ? "/preview/pricing" : (item.href || "#");
                 return (
                   <Link
                     key={item.id}
-                    href={isLocked ? "/preview/pricing" : (item.href || "#")}
+                    href={href}
+                    onPointerEnter={() => preloadWorkspacePage(href)}
+                    onFocus={() => preloadWorkspacePage(href)}
                     title={collapsed ? (isLocked ? "Upgrade to access" : item.title) : undefined}
                     className={itemClasses}
                     data-tour={item.id}

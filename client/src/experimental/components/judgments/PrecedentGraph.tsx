@@ -35,6 +35,7 @@ import { generateAndDownloadCourtPdf } from "@/experimental/lib/judgmentPdfGener
 
 interface PrecedentGraphProps {
   currentCitation: string;
+  currentJudgmentId?: string;
   currentTitle: string;
   identityVerified?: boolean;
   citationsMade: PrecedentCitationItem[];
@@ -44,6 +45,7 @@ interface PrecedentGraphProps {
 
 export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
   currentCitation,
+  currentJudgmentId,
   currentTitle,
   identityVerified,
   citationsMade,
@@ -484,6 +486,8 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
         <p role="status" className="text-xs text-slate-500">No citation links match the current filters.</p>
       )}
 
+      <p className="text-xs text-muted-foreground">Coverage is partial. Review the citing passage before relying on a treatment label.</p>
+
       {totalCitations === 0 ? (
         <div className="py-12 text-center space-y-2 text-[#64748B] dark:text-[#94A3B8] dark:text-[#475569] bg-[#F8FAFC] dark:bg-[#0B131E] rounded-2xl border border-[#E2E8F0] dark:border-[#1E2D44] p-6">
           <Layers className="w-8 h-8 mx-auto text-[#CBD5E1]" />
@@ -851,9 +855,20 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
               )}
 
               {selectedNode.contextExcerpt && (
-                <p className="text-xs text-[#475569] italic font-serif bg-[#F8FAFC] dark:bg-[#0B131E] p-3 rounded-xl border border-[#E2E8F0] dark:border-[#1E2D44] leading-relaxed">
-                  &quot;{selectedNode.contextExcerpt}&quot;
-                </p>
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-foreground">Passage from the citing judgment</p>
+                  <blockquote className="rounded-xl border border-border bg-muted/40 p-3 text-xs leading-relaxed text-foreground whitespace-pre-wrap">
+                    {selectedNode.contextExcerpt}
+                  </blockquote>
+                  {(citationsReceived.includes(selectedNode) ? selectedNode.linkedJudgmentId : currentJudgmentId) && (
+                    <button type="button" className="text-xs font-medium underline" onClick={() => {
+                      const sourceId = citationsReceived.includes(selectedNode) ? selectedNode.linkedJudgmentId : currentJudgmentId;
+                      if (sourceId) onSelectJudgment?.(String(sourceId));
+                    }}>
+                      Open citing judgment
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -865,7 +880,7 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
             {/* Citations Made */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] px-1">
-                <span>Precedents Relied Upon / Citing ({filteredMade.length})</span>
+                <span>Cites ({filteredMade.length})</span>
               </div>
               <div className="space-y-2 max-h-80 overflow-y-auto custom-scrollbar">
                 {filteredMade.length === 0 ? (
@@ -876,7 +891,11 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
                       key={`list-made-${item.id}`}
                       role="button"
                       tabIndex={0}
-                      onClick={() => handleOpenJudgment(item)}
+                      onClick={() => {
+                        setSelectedNode(item);
+                        setSelectedKey(`out-${item.id}`);
+                        setActiveTab("graph");
+                      }}
                       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); handleOpenJudgment(item); } }}
                       className="p-3.5 rounded-xl bg-white dark:bg-[#131E2E] border border-[#E2E8F0] dark:border-[#1E2D44] hover:border-[#105B38] hover:shadow-xs transition-all cursor-pointer space-y-1.5"
                     >
@@ -908,7 +927,7 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
             {/* Citations Received */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] px-1">
-                <span>Subsequent Judicial Citations ({filteredReceived.length})</span>
+                <span>Cited by ({filteredReceived.length})</span>
               </div>
               <div className="space-y-2 max-h-80 overflow-y-auto custom-scrollbar">
                 {filteredReceived.length === 0 ? (
@@ -919,7 +938,11 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
                       key={`list-received-${item.id}`}
                       role="button"
                       tabIndex={0}
-                      onClick={() => handleOpenJudgment(item)}
+                      onClick={() => {
+                        setSelectedNode(item);
+                        setSelectedKey(`in-${item.id}`);
+                        setActiveTab("graph");
+                      }}
                       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); handleOpenJudgment(item); } }}
                       className="p-3.5 rounded-xl bg-white dark:bg-[#131E2E] border border-[#E2E8F0] dark:border-[#1E2D44] hover:border-[#105B38] hover:shadow-xs transition-all cursor-pointer space-y-1.5"
                     >

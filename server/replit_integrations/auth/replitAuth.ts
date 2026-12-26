@@ -121,6 +121,7 @@ export const isAuthenticated: RequestHandler = async (req, res, next) => {
         return res.status(401).json({ message: SESSION_INVALIDATED_MESSAGE });
       }
     }
+    (req as typeof req & { user?: { id: string } }).user = { id: userId };
     return next();
   }
   return res.status(401).json({ message: "Unauthorized" });

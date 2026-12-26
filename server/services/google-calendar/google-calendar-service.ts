@@ -20,7 +20,7 @@ const CALENDAR_SCOPES = [
 /**
  * Builds the Google OAuth 2.0 authorization URL for calendar access
  */
-export function getGoogleCalendarAuthUrl(userId: string, redirectUri: string): string {
+export function getGoogleCalendarAuthUrl(state: string, redirectUri: string): string {
   if (!GOOGLE_CLIENT_ID) {
     throw new Error("GOOGLE_CLIENT_ID is not configured in environment variables.");
   }
@@ -32,7 +32,7 @@ export function getGoogleCalendarAuthUrl(userId: string, redirectUri: string): s
     scope: CALENDAR_SCOPES,
     access_type: "offline",
     prompt: "consent",
-    state: userId,
+    state,
   });
 
   return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;

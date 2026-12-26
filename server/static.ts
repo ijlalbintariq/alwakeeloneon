@@ -69,6 +69,7 @@ export const KNOWN_SPA_ROUTES: RegExp[] = [
   /^\/most-cited$/,
   /^\/precedents$/,
   /^\/court-fee-calculator$/,
+  /^\/workspace\/bench-simulator$/,
   /^\/preview(\/.*)?$/,
   /^\/al-wakeelo$/,
   /^\/legal-drafting$/,

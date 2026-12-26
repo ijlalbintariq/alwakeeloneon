@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy } from "react";
 import { Switch, Route, useLocation, Redirect } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -54,7 +54,7 @@ const InstallAppPage = lazy(() => import("@/pages/install-app"));
 const WordAddinGuidePage = lazy(() => import("@/pages/word-addin-guide"));
 const CheckoutPage = lazy(() => import("@/pages/checkout"));
 const CheckoutSuccessPage = lazy(() => import("@/pages/checkout-success"));
-const AppPreviewRouter = lazy(() => import("@/experimental/AppPreviewRouter"));
+import AppPreviewRouter from "@/experimental/AppPreviewRouter";
 const NotFound = lazy(() => import("@/pages/not-found"));
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType }) {
@@ -88,36 +88,12 @@ function LegacyChatRedirect() {
   return <Redirect to={next ? `/al-wakeelo?${next}` : "/al-wakeelo"} />;
 }
 
-function Router({ onReady }: { onReady?: () => void }) {
-  const { isLoading } = useAuth();
-  const readyFired = useRef(false);
-
-  useEffect(() => {
-    if (!readyFired.current) {
-      readyFired.current = true;
-      onReady?.(); // Hide splash screen instantly
-    }
-  }, [onReady]);
-
-  // AL WAKEELO V2.0 HARD CUTOVER:
-  // All routes are intercepted and served by the new Experimental UI router.
-  return <AppPreviewRouter />;
-}
-
-function AppContent({ onReady }: { onReady?: () => void }) {
+function AppContent() {
   const { resolvedTheme } = useTheme();
 
   return (
     <div data-ui-preview="macos" data-theme={resolvedTheme} className="min-h-screen">
-      <Suspense
-        fallback={
-          <div className="min-h-screen flex items-center justify-center text-muted-foreground text-sm">
-            Loading workspace...
-          </div>
-        }
-      >
-        <Router onReady={onReady} />
-      </Suspense>
+      <AppPreviewRouter />
       <PublicLegalChatWidget />
       <Toaster />
     </div>
@@ -125,12 +101,12 @@ function AppContent({ onReady }: { onReady?: () => void }) {
 }
 
 
-function App({ onReady }: { onReady?: () => void }) {
+function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <ThemeProvider>
-          <AppContent onReady={onReady} />
+          <AppContent />
         </ThemeProvider>
       </TooltipProvider>
     </QueryClientProvider>

@@ -128,33 +128,7 @@ function isSameOriginRequest(req: Request): boolean {
   }
 }
 
-function shouldLogResponseBody(path: string): boolean {
-  // Never log response bodies for sensitive or high-volume endpoints
-  if (path.startsWith("/api/auth")) return false;
-  if (path.startsWith("/api/ai")) return false;
-  if (path.startsWith("/api/apex")) return false;
-  if (path.startsWith("/api/documents")) return false;
-  if (path.startsWith("/api/bookmarks")) return false;
-  if (path.startsWith("/api/threads")) return false;
-  if (path.startsWith("/api/public/judgments")) return false;
-  if (path.startsWith("/api/search-history")) return false;
-  if (path.startsWith("/api/activity")) return false;
-  if (path.startsWith("/api/usage")) return false;
-  if (path.startsWith("/api/diary")) return false;
-  if (path.startsWith("/api/rag")) return false;
-  // Only log bodies for admin, health, and error-level responses
-  return true;
-}
-
-function compactResponseBody(body: unknown): string {
-  const raw = JSON.stringify(body);
-  if (!raw) return "";
-  const limit = 800;
-  if (raw.length <= limit) return raw;
-  return `${raw.slice(0, limit)}...<truncated>`;
-}
-
-function buildContentSecurityPolicy(isProduction: boolean): string {
+function buildContentSecurityPolicy(isProduction: boolean, upgradeInsecureRequests: boolean): string {
   const directives: string[] = [
     "default-src 'self'",
     "base-uri 'self'",
@@ -171,7 +145,7 @@ function buildContentSecurityPolicy(isProduction: boolean): string {
     directives.push("script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com https://pagead2.googlesyndication.com https://news.google.com");
     directives.push("connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com https://accounts.google.com https://oauth2.googleapis.com https://pagead2.googlesyndication.com");
     directives.push("frame-src 'self' https://accounts.google.com https://googleads.g.doubleclick.net");
-    directives.push("upgrade-insecure-requests");
+    if (upgradeInsecureRequests) directives.push("upgrade-insecure-requests");
   } else {
     directives.push("script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com");
     directives.push("connect-src 'self' ws: wss: http: https:");
@@ -210,7 +184,10 @@ app.use((req, res, next) => {
   res.setHeader("Cross-Origin-Resource-Policy", "same-site");
   res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
   res.setHeader("Origin-Agent-Cluster", "?1");
-  res.setHeader("Content-Security-Policy", buildContentSecurityPolicy(isProduction));
+  // Local SSH previews use HTTP. WebKit otherwise upgrades the app's own
+  // scripts to HTTPS on the HTTP-only tunnel and leaves the loader onscreen.
+  const loopback = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(req.hostname);
+  res.setHeader("Content-Security-Policy", buildContentSecurityPolicy(isProduction, !loopback));
 
   if (isProduction) {
     const forwardedProto = req.get("x-forwarded-proto")?.split(",")[0]?.trim();
@@ -250,25 +227,12 @@ export function log(message: string, source = "express") {
 app.use((req, res, next) => {
   const start = Date.now();
   const path = req.path;
-  let capturedJsonResponse: Record<string, any> | undefined = undefined;
-
-  const originalResJson = res.json;
-  res.json = function (bodyJson, ...args) {
-    capturedJsonResponse = bodyJson;
-    return originalResJson.apply(res, [bodyJson, ...args]);
-  };
-
   res.on("finish", () => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
       // /api/mcp/<token> carries an API key in the path; never write it to logs.
       const safePath = path.replace(/^(\/api\/mcp\/)aw_live_[A-Za-z0-9]+/, "$1[redacted]");
-      let logLine = `${req.method} ${safePath} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse && shouldLogResponseBody(path)) {
-        logLine += ` :: ${compactResponseBody(capturedJsonResponse)}`;
-      }
-
-      log(logLine);
+      log(`${req.method} ${safePath} ${res.statusCode} in ${duration}ms`);
     }
   });
 
@@ -285,7 +249,7 @@ app.use((req, res, next) => {
     `[Startup] PDF OCR local=${localOcrEnabled ? "enabled" : "disabled"} (requires tesseract + pdftoppm), cloud=${cloudOcrEnabled ? `enabled(${cloudProvider})` : "disabled"}.`,
   );
 
-  if (dbAvailable) {
+  if (dbAvailable && process.env.AW_STAGING !== "1") {
     // Wrap DB startup tasks in a timeout to prevent port-binding failures on Render.
     // If any migration/seed hangs, the server still starts with degraded DB features.
     const DB_STARTUP_TIMEOUT_MS = 120_000; // 2 minutes
@@ -358,10 +322,45 @@ app.use((req, res, next) => {
   app.use("/api/apex", aiRateLimiter);
   app.use("/api", globalApiRateLimiter);
 
+
+  const originalPdfRoutes = ["/api/public/judgments/:id/pdf", "/api/judgments/:id/pdf"];
+  app.get(originalPdfRoutes, async (req, res, next) => {
+    const id = req.params.id;
+    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return next();
+    try {
+      const { rows } = await pool.query(
+        `SELECT o.sha oracle_sha, f.sha desktop_sha
+          FROM judgments j
+          LEFT JOIN oracle_delivery o ON o.judgment_id=j.id
+          LEFT JOIN desktop_pdf_files f ON f.judgment_id=j.id
+          WHERE j.id=$1 AND j.is_active AND j.text_status='own'`, [id],
+      );
+      const row = rows[0];
+      if (!row) return next();
+      const choices = [
+        [row.oracle_sha, "/originals/oracle/pdf"],
+        [row.desktop_sha, "/originals/r2"],
+      ];
+      for (const [sha, folder] of choices) {
+        if (typeof sha !== "string" || !/^[0-9a-f]{64}$/.test(sha)) continue;
+        const file = path.join(folder, sha + ".pdf");
+        if (!fs.existsSync(file)) continue;
+        res.setHeader("X-Frame-Options", "SAMEORIGIN");
+        res.setHeader("Content-Security-Policy", "frame-ancestors 'self'");
+        res.setHeader("Content-Disposition", `inline; filename="judgment-${id}.pdf"`);
+        res.setHeader("Cache-Control", "private, max-age=300");
+        return res.type("application/pdf").sendFile(file, { cacheControl: false });
+      }
+      return next();
+    } catch {
+      return next();
+    }
+  });
+
   await registerRoutes(httpServer, app);
 
   // Start diary email scheduler (daily/weekly digests)
-  if (dbAvailable) {
+  if (dbAvailable && process.env.AW_STAGING !== "1") {
     try {
       const { startDiaryEmailScheduler } = await import("./diary-mailer");
       startDiaryEmailScheduler();

@@ -19,10 +19,11 @@ const OPENAI_EMBED_MODEL    = process.env.RAG_OPENAI_EMBED_MODEL || "openai/text
 const OPENAI_EMBED_BASE_URL = process.env.RAG_OPENAI_BASE_URL    || "https://openrouter.ai/api/v1";
 const OPENAI_EMBED_API_KEY  = process.env.OPENROUTER_API_KEY     || process.env.OPENAI_API_KEY || "";
 
-export const REPAIRED_EMBEDDING_MODEL = "openai/text-embedding-3-small";
+export const REPAIRED_EMBEDDING_MODEL = EMBEDDING_PROVIDER === "bge-m3" ? "bge-m3" : "openai/text-embedding-3-small";
 export const REPAIRED_EMBEDDING_DIM = 1024;
 export async function embedRepairedTexts(texts: string[]): Promise<number[][]> {
   if (texts.some(text => text.length > 8000)) throw new Error("Repair embedding input exceeds chunk limit");
+  if (EMBEDDING_PROVIDER === "bge-m3") return embedBge(texts, REPAIRED_EMBEDDING_DIM);
   return requestOpenAIEmbeddings(texts, REPAIRED_EMBEDDING_DIM, { model: REPAIRED_EMBEDDING_MODEL, baseUrl: "https://openrouter.ai/api/v1", key: process.env.OPENROUTER_API_KEY || "" });
 }
 
@@ -302,7 +303,21 @@ async function resolveSemanticEmbedder(): Promise<SemanticEmbedder | null> {
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
+async function embedBge(texts: string[], dim: number): Promise<number[][]> {
+  if (dim!==1024) throw new Error("BGE-M3 requires 1024 dimensions");
+  const vectors:number[][]=[];
+  for(let i=0;i<texts.length;i+=16){
+    const batch=texts.slice(i,i+16);
+    const r=await fetch("http://encoder:8080/embed",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({texts:batch}),signal:AbortSignal.timeout(60000)});
+    if(!r.ok)throw new Error("VPS encoder unavailable: "+r.status);
+    const rows=await r.json() as number[][];
+    if(!Array.isArray(rows)||rows.length!==batch.length||rows.some(v=>!Array.isArray(v)||v.length!==1024||!v.every(Number.isFinite)))throw new Error("Invalid BGE-M3 response");
+    vectors.push(...rows);
+  }
+  return vectors;
+}
 export async function embedTextLocal(text: string, dim: number = DEFAULT_DIM): Promise<number[]> {
+  if (EMBEDDING_PROVIDER === "bge-m3") return (await embedBge([text], dim))[0];
   // Voyage AI — legal-specific embedding model
   if (EMBEDDING_PROVIDER === "voyage") {
     return embedTextVoyage(text, dim, "query");
@@ -331,6 +346,7 @@ export async function embedTextsLocal(
   dim: number = DEFAULT_DIM,
   inputType: "query" | "document" = "query",
 ): Promise<number[][]> {
+  if (EMBEDDING_PROVIDER === "bge-m3") return embedBge(texts, dim);
   // Voyage AI — legal-specific embedding model.
   // Indexing must pass "document": the bulk migration stored document-type vectors,
   // so embedding chunks as "query" puts them in a different part of the space.

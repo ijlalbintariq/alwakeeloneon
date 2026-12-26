@@ -436,10 +436,10 @@ export async function similaritySearch(args: {
           c.chunk_text,
           c.metadata,
           c.parent_chunk_id,
-          GREATEST(0, 1 - (c.embedding <=> $2::vector)) AS vector_score
+          GREATEST(0, 1 - (c.embedding <=> $2::halfvec)) AS vector_score
         FROM rag_chunks c
         WHERE ${userIdClause}${sourceFilter}${filterSql} AND $3::text IS NOT NULL
-        ORDER BY c.embedding <=> $2::vector ASC
+        ORDER BY c.embedding <=> $2::halfvec ASC
         LIMIT $5
       ) r
       JOIN rag_documents d ON d.id = r.rag_document_id
@@ -487,10 +487,10 @@ export async function similaritySearch(args: {
           c.chunk_text,
           c.metadata,
           c.parent_chunk_id,
-          GREATEST(0, 1 - (c.embedding <=> $2::vector)) AS vector_score
+          GREATEST(0, 1 - (c.embedding <=> $2::halfvec)) AS vector_score
         FROM rag_chunks c
         WHERE ${userIdClause}${sourceFilter}${filterSql}
-        ORDER BY c.embedding <=> $2::vector ASC
+        ORDER BY c.embedding <=> $2::halfvec ASC
         LIMIT $5
       ) r
       JOIN rag_documents d ON d.id = r.rag_document_id
@@ -519,7 +519,7 @@ export async function similaritySearch(args: {
           c.chunk_text,
           c.metadata,
           c.parent_chunk_id,
-          GREATEST(0, 1 - (c.embedding <=> $2::vector)) AS vector_score,
+          GREATEST(0, 1 - (c.embedding <=> $2::halfvec)) AS vector_score,
           COALESCE(ts_rank_cd(to_tsvector('simple', c.chunk_text), to_tsquery('simple', $3)), 0) AS keyword_score
         FROM rag_chunks c
         WHERE ${userIdClause}${sourceFilter}${filterSql}

@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { storage, extractSubstantiveSummary, getValidatedJudgmentIntegrity } from "./storage";
 import { retrieveLegalCaseLaw } from "./legal-retrieval";
-import { gatherKnowledgeContextV2 } from "./pipeline/knowledge-pipeline";
+import { gatherKnowledgeWithHits } from "./pipeline/knowledge-pipeline";
 import { runRetrieval } from "./pipeline/retrieval-engine";
 import { understandLegalQuery } from "./pipeline/semantic-intent";
 import { checkUsageLimit, createSignedUploadSession, logUsageCost, logOutputQuality, normalizeCourtReadyDraftingText, normalizeDraftingText } from "./routes";
@@ -14,8 +14,10 @@ import { isOpenRouterAvailable, chatWithOpenRouter } from "./openrouter";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { db } from "./db";
+import { bulletinSummarySchema, searchBulletinSummaries } from "./bulletin-research";
+import { loadPendingCitationMentions } from "./pending-citations";
 import { judgmentSourceUrl, judgmentGeneratedPdfUrl, resolveJudgment, assessJudgmentIdentity, protectJudgmentDetail, prepareJudgmentDetail, judgmentPdfUrl,
-  extractCitations, verifyCitations, citationMatchesCourt, citationIdentifiesJudgment, citationCanLinkDirectly,
+  extractCitations, buildResearchCitationReport, citationMatchesCourt, citationIdentifiesJudgment, citationCanLinkDirectly,
 } from "./citation-verify";
 import { recordMcpActivity, saveMcpDraftDocument } from "./mcp-activity";
 import { judgeCaseLinks, citationLinks, caseLaw, judgments, caseFiles, caseNotes, caseClients, caseCompliance, diaryEntries, documents, documentFiles, caseDocuments } from "@shared/schema";
@@ -153,9 +155,31 @@ async function callMcpDraftingAI(
 }
 
 export function registerAllTools(server: McpServer) {
+  server.registerTool("search_lhc_bulletins", {
+    description: "Search approved LHC Research Centre case-law summaries by keywords, case reference, linked judgment UUID, or bulletin summary ID. Search results provide excerpts; a bulletin ID returns the full summary up to the tool limit. The bulletin is a secondary source. Use get_judgment with judgmentId, or the official court PDF, to verify the judgment. These records do not establish citation graph edges.",
+    inputSchema: {
+      query: z.string().trim().min(1).max(600).optional(),
+      judgmentId: z.string().uuid().optional(),
+      bulletinId: z.string().regex(/^[a-f0-9]{32}:[1-9]\d{0,2}$/).optional(),
+      limit: z.number().int().min(1).max(10).default(5),
+    },
+    outputSchema: { summaries: z.array(bulletinSummarySchema) },
+    annotations: { readOnlyHint: true, openWorldHint: false, destructiveHint: false },
+  }, async ({ query, judgmentId, bulletinId, limit }) => {
+    const userId = getAuthenticatedUserId();
+    if (!query && !judgmentId && !bulletinId) {
+      throw new McpError(ErrorCode.InvalidParams, "Provide a query, judgmentId, or bulletinId.");
+    }
+    await enforceQuota(userId, "search-judgments");
+    const summaries = await searchBulletinSummaries({ query, judgmentId, bulletinId, limit });
+    void logToolUsage(userId, "search-judgments", "search_lhc_bulletins");
+    const payload = { summaries };
+    return { structuredContent: payload, content: [{ type: "text", text: JSON.stringify(payload) }] };
+  });
+
   // 1. Search Case Law
   server.registerTool("search_case_law", {
-    description: "Search Pakistani case law. Verified results passed internal title, citation and body-header consistency checks; these checks do not authenticate the original judgment. Independently verify the source before relying on it. Unconfirmed titles and summaries are withheld. Use get_judgment for available text.",
+    description: "Search Pakistani case law. Verified results passed internal title, citation and body-header consistency checks; these checks do not authenticate the original judgment. Independently verify the source before relying on it. Unconfirmed titles and summaries are withheld. Use get_judgment for available text. Use search_lhc_bulletins for related research-centre summaries.",
     inputSchema: {
       query: z.string().describe("The search query containing legal topics or case details"),
       limit: z.number().optional().default(5).describe("Maximum number of records to return (default 5, max 10)"),
@@ -686,7 +710,7 @@ export function registerAllTools(server: McpServer) {
 
   // 4. Legal Research (Full Grounded RAG Pipeline)
   server.registerTool("legal_research", {
-    description: "Perform deep, multi-stage legal research across AlWakeelo's full RAG context (intent analysis, Voyage Law-2 embeddings, reranker, citation validation, and parent-child chunk resolution). Returns the grounded text context injected into LLM system prompts, plus a per-citation verification report. ASSISTANT INSTRUCTION: The context is retrieved text and may contain citations that do not exist. Only cite a citation listed in `citations` with verified=true. Never repeat, complete or reconstruct an unverified citation — refer to that material descriptively without a citation, or call search_case_law instead. To read the complete judgment text of any verified citation, call 'get_judgment' with its citation or judgmentId. Never attempt to scrape or fetch judgment web URLs with browser tools.",
+    description: "Perform deep, multi-stage legal research across AlWakeelo's full RAG context (intent analysis, semantic embeddings, relevance ranking, citation validation, and source passage retrieval). Returns the grounded text context injected into LLM system prompts, plus a per-citation verification report. ASSISTANT INSTRUCTION: The context is retrieved text and may contain citations that do not exist. Only cite a citation listed in `citations` with verified=true. Never repeat, complete or reconstruct an unverified citation — refer to that material descriptively without a citation, or call search_case_law instead. To read the complete judgment text of any verified citation, call 'get_judgment' with its citation or judgmentId. Never attempt to scrape or fetch judgment web URLs with browser tools.",
     inputSchema: {
       query: z.string().describe("The legal query, scenario description, or question to research"),
     },
@@ -717,34 +741,17 @@ export function registerAllTools(server: McpServer) {
 
     const t0 = Date.now();
     // Execute the exact same 3-stage RAG pipeline
-    const contextString = await gatherKnowledgeContextV2(query, userId);
+    const research = await gatherKnowledgeWithHits(query, userId);
+    const contextString = research.contextString;
+    const exactHit = research.intent?.type === "citation-lookup" && research.caseLawHits.length === 1
+      ? research.caseLawHits[0] : undefined;
     const latency = Date.now() - t0;
 
     // Track usage metrics (log token count and costs for AI billing)
     await logToolUsage(userId, "legal-research", query, contextString);
     void recordMcpActivity({ userId, kind: "research", query });
 
-    // ---------------------------------------------------------------------
-    // Citation verification.
-    //
-    // gatherKnowledgeContextV2 returns free retrieved text. Citations inside
-    // it come from LLM-extracted case_law records and can be malformed or
-    // invented. Check every citation-shaped token against the judgments
-    // table and tell the assistant, inline and structurally, which ones are
-    // real — otherwise the model cites whatever it reads in the blob.
-    // ---------------------------------------------------------------------
-    const rawCitations = extractCitations(contextString).slice(0, 40);
-    const verifiedMap = await verifyCitations(rawCitations);
-    const citations = rawCitations.map((c) => ({
-      citation: c,
-      verified: false,
-      judgmentId: verifiedMap.get(c),
-    }));
-    const unverified = citations.filter((c) => !c.verified).map((c) => c.citation);
-
-    const banner = citations.length === 0
-      ? "[CITATION VERIFICATION] No citations detected in this context. Do not introduce any citation of your own."
-      : `[CITATION VERIFICATION] Context excerpts are unverified. Do not attribute facts or holdings from this context to any citation. Inspect the corresponding judgment and independently verify its source.`;
+    const { citations, unverified, banner } = await buildResearchCitationReport(query, contextString.split("\n\nLHC RESEARCH CENTRE BULLETIN SUMMARIES")[0], exactHit);
 
     const payload = {
       version: VERSION,
@@ -960,9 +967,18 @@ export function registerAllTools(server: McpServer) {
         source: z.string(),
         target: z.string(),
         treatment: z.string().nullable().optional(),
+        evidenceQuote: z.string().optional(),
+        evidenceJudgmentId: z.string().optional(),
         reliable: z.boolean(),
         unreliableReason: z.string().optional(),
       })),
+      unresolvedMentions: z.array(z.object({
+        citation: z.string(),
+        evidenceQuote: z.string(),
+        evidenceJudgmentId: z.string(),
+      })),
+      unresolvedOutgoingTotal: z.number(),
+      relatedBulletinSummaries: z.array(bulletinSummarySchema),
       unreliableEdges: z.number(),
       outgoingTotal: z.number(),
       incomingTotal: z.number(),
@@ -1005,8 +1021,13 @@ export function registerAllTools(server: McpServer) {
     // source judgment's stored text. If that text is not the source's own,
     // the edge really belongs to whichever judgment the text came from, so it
     // cannot be used to argue what THIS case cited.
+    const treatment = sql<string>`case
+      when ${citationLinks.treatment} in ('overruled','distinguished','relied_upon')
+        and nullif(${citationLinks.contextExcerpt}, '') is not null
+      then ${citationLinks.treatment} else 'referred_to' end`;
     const edgeRow = {
-      citationType: citationLinks.citationType,
+      contextExcerpt: sql<string>`left(${citationLinks.contextExcerpt}, 1000)`,
+      citationType: treatment,
       citationText: citationLinks.citationText,
       otherId: judgments.id,
       otherCitation: judgments.citationString,
@@ -1021,7 +1042,7 @@ export function registerAllTools(server: McpServer) {
     // whether a precedent still stands is exactly the tail an arbitrary cut
     // discards. Order by consequence, and report the totals so a truncated
     // graph can never read as a complete one.
-    const byConsequence = sql`case ${citationLinks.citationType}
+    const byConsequence = sql`case (${treatment})
       when 'overruled' then 0 when 'distinguished' then 1
       when 'relied_upon' then 2 else 3 end`;
 
@@ -1029,14 +1050,14 @@ export function registerAllTools(server: McpServer) {
       .from(citationLinks)
       .innerJoin(judgments, eq(judgments.id, citationLinks.targetJudgmentId))
       .where(eq(citationLinks.sourceJudgmentId, root.id))
-      .orderBy(byConsequence)
+      .orderBy(byConsequence, citationLinks.id)
       .limit(safeLimit);
 
     const incoming = await db.select(edgeRow)
       .from(citationLinks)
       .innerJoin(judgments, eq(judgments.id, citationLinks.sourceJudgmentId))
       .where(eq(citationLinks.targetJudgmentId, root.id))
-      .orderBy(byConsequence)
+      .orderBy(byConsequence, citationLinks.id)
       .limit(safeLimit);
 
     const [outTotal] = await db.select({ n: count() })
@@ -1051,7 +1072,7 @@ export function registerAllTools(server: McpServer) {
     ]).catch(() => new Map<string, "own" | "mislabeled" | "unknown">());
 
     const nodes = new Map<string, any>();
-    const edges: Array<{ source: string; target: string; treatment: string; reliable: boolean; unreliableReason?: string }> = [];
+    const edges: Array<{ source: string; target: string; treatment: string; reliable: boolean; evidenceQuote?: string; evidenceJudgmentId?: string; unreliableReason?: string }> = [];
     const addNode = (r: any) => {
       if (nodes.has(String(r.otherId))) return;
       nodes.set(String(r.otherId), {
@@ -1084,7 +1105,9 @@ export function registerAllTools(server: McpServer) {
       edges.push({
         source: String(root.id),
         target: String(r.otherId),
-        treatment: String(r.citationType || "referred_to"),
+        treatment: reliable ? String(r.citationType || "referred_to") : "referred_to",
+        evidenceQuote: reliable ? r.contextExcerpt || undefined : undefined,
+        evidenceJudgmentId: reliable ? String(root.id) : undefined,
         reliable,
         unreliableReason: reliable ? undefined
           : "The citation link or a judgment identity could not be confirmed; do not rely on this edge.",
@@ -1098,13 +1121,20 @@ export function registerAllTools(server: McpServer) {
       edges.push({
         source: String(r.otherId),
         target: String(root.id),
-        treatment: String(r.citationType || "referred_to"),
+        treatment: sourceOwn ? String(r.citationType || "referred_to") : "referred_to",
+        evidenceQuote: sourceOwn ? r.contextExcerpt || undefined : undefined,
+        evidenceJudgmentId: sourceOwn ? String(r.otherId) : undefined,
         reliable: sourceOwn,
         unreliableReason: sourceOwn ? undefined
           : "The source judgment identity could not be confirmed; do not rely on this edge.",
       });
     }
 
+    const pending = rootTextIsOwn ? await loadPendingCitationMentions(String(root.id), safeLimit)
+      : { mentions: [], total: 0 };
+    const unresolvedMentions = pending.mentions.map(({ citation, evidenceQuote }) => ({
+      citation, evidenceQuote, evidenceJudgmentId: String(root.id),
+    }));
     const unreliableEdges = edges.filter((e) => !e.reliable).length;
     const payload = {
       version: VERSION,
@@ -1117,11 +1147,20 @@ export function registerAllTools(server: McpServer) {
       },
       nodes: [...nodes.values()],
       edges,
+      unresolvedMentions,
+      unresolvedOutgoingTotal: pending.total,
+      relatedBulletinSummaries: rootTextIsOwn
+        ? await searchBulletinSummaries({ judgmentId: String(root.id), limit: 3 }).catch(() => [])
+        : [],
       unreliableEdges,
       outgoingTotal,
       incomingTotal,
-      truncated,
+      truncated: truncated || pending.total > unresolvedMentions.length,
       note: [
+        pending.total
+          ? "Unresolved mentions identify references in the source text. The cited judgment and its treatment remain unverified."
+          : null,
+        "Coverage is partial. Treatment labels are automatically extracted. Check the passage in the citing judgment before relying on a label.",
         unreliableEdges > 0
           ? `${unreliableEdges} of ${edges.length} edge(s) come from judgments whose identity could not be confirmed and are marked reliable=false. Do not use them to argue precedent.`
           : null,

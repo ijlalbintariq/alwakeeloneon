@@ -1,6 +1,7 @@
 import { JudgmentDetailCache } from "./judgment-detail-cache";
 import type { QualityAssessment } from "../shared/quality-assessment";
-import { db, pool, dbAvailable } from "./db";
+import { db, pool, dbAvailable, type DatabaseTransaction } from "./db";
+import { loadPendingCitationMentions } from "./pending-citations";
 import { assessJudgmentIdentity, judgmentPdfUrl, citationIdentifiesJudgment, citationCanLinkDirectly, citationSection, resolveJudgment, splitCitations } from "./citation-verify";
 import { clearSitemapCache } from "./sitemap";
 import { triggerGoogleIndexing } from "./services/google-indexing";
@@ -49,7 +50,7 @@ import {
   type InsertBlogPost,
 } from "@shared/schema";
 import { users, passwordResetTokens, emailVerificationTokens, type User } from "@shared/models/auth";
-import { eq, desc, asc, or, ilike, sql, and, lt, gte, lte, ne, count, inArray, isNotNull } from "drizzle-orm";
+import { eq, desc, asc, or, ilike, sql, and, lt, gte, lte, ne, count, inArray, isNotNull, isNull } from "drizzle-orm";
 
 export type DocumentInsights = {
   totalDocuments: number;
@@ -210,6 +211,17 @@ export type CaseLawCitationParts = {
   year: number;
   report: string;
   page: number;
+};
+
+export type JudgmentCatalogSearchOptions = {
+  query?: string;
+  year?: number;
+  report?: string;
+  page?: number;
+  court?: string;
+  sort?: "relevance" | "latest" | "most_cited";
+  limit?: number;
+  offset?: number;
 };
 
 export type CaseLawSearchOptions = {
@@ -564,6 +576,7 @@ export interface IStorage {
   bulkCreateCaseLaw(entries: InsertCaseLaw[]): Promise<CaseLaw[]>;
   getLawJournals(): Promise<Array<{ id: number; code: string; name: string }>>;
   getCourtsRef(): Promise<Array<{ id: number; code: string; name: string; level: string }>>;
+  searchJudgmentsCatalog(options?: JudgmentCatalogSearchOptions): Promise<CaseLaw[]>;
   searchJudgmentsByCitation(params: { year: number; journalCode?: string; page: number; court?: string }): Promise<CitationSearchResult[]>;
   /** Full-text search the judgments table by keywords. Returns CaseLaw-shaped objects for pipeline compatibility. */
   searchJudgmentsByKeywords(
@@ -2179,6 +2192,349 @@ export class DatabaseStorage implements IStorage {
       .orderBy(courtsRef.name);
   }
 
+  private formatJudgmentRowToCaseLaw(row: any): CaseLaw {
+    const citation = String(row.citationString || "").trim();
+    const numericId = Math.abs(parseInt(String(row.id || "").replace(/-/g, "").slice(0, 8), 16)) || 0;
+    const fullTextStr = String(row.fullTextHead || "");
+
+    const fullTextTitleMatch = fullTextStr.match(TITLE_HEADER_REGEX);
+    const fullTextTitle = fullTextTitleMatch ? fullTextTitleMatch[1].replace(MULTIPLE_SPACES_REGEX, " ").trim() : "";
+
+    const fullTextCourtNameMatch = fullTextStr.match(COURT_NAME_HEADER_REGEX);
+    const fullTextCourtMatch = fullTextStr.match(COURT_HEADER_REGEX);
+    const fullTextCourt = (fullTextCourtNameMatch ? fullTextCourtNameMatch[1].replace(MULTIPLE_SPACES_REGEX, " ").trim() : "") ||
+                          (fullTextCourtMatch ? fullTextCourtMatch[1].replace(MULTIPLE_SPACES_REGEX, " ").trim() : "");
+
+    const courtRaw = String(row.courtName || row.courtSnapshot || "").trim();
+    const courtStr = courtRaw || fullTextCourt;
+
+    const parties = [row.petitioner, row.respondent].filter(Boolean).join(" vs ");
+    const dbTitleRaw = String(row.title || "").trim();
+    const isPlaceholderTitle =
+      !dbTitleRaw ||
+      PLACEHOLDER_TITLE_REGEX.test(dbTitleRaw) ||
+      dbTitleRaw === `Case ${citation}` ||
+      !looksLikeRealCaseTitle(dbTitleRaw);
+
+    const titleStr =
+      (!isPlaceholderTitle && dbTitleRaw) ||
+      (looksLikeRealCaseTitle(fullTextTitle) ? fullTextTitle : "") ||
+      parties ||
+      fullTextTitle ||
+      `Case ${citation}`;
+
+    const headnotesRaw = String(row.headnotes || "").trim();
+    const isPlaceholderHeadnotes =
+      !headnotesRaw ||
+      PLACEHOLDER_HEADNOTES_REGEX.test(headnotesRaw) ||
+      isMetadataOnlySummary(headnotesRaw);
+    const fullTextBody = extractSubstantiveSummary(fullTextStr);
+    const summaryStr = isPlaceholderHeadnotes && fullTextBody
+      ? fullTextBody
+      : headnotesRaw.slice(0, 600).trim();
+
+    return {
+      id: numericId,
+      judgmentId: row.id,
+      citation,
+      citationYear: Number.isInteger(row.year) ? row.year : null,
+      citationReport: row.journalCode || null,
+      citationPage: Number.isInteger(row.page) && row.page > 0 ? row.page : null,
+      citationRole: "primary" as const,
+      court: courtStr,
+      title: cleanCaseTitle(titleStr),
+      summary: summaryStr,
+      decisionDate: row.decisionDate || null,
+      bench: row.bench || null,
+      keywords: [] as string[],
+      sourceDocId: null,
+      sourceType: "judgment",
+      sourceFilename: null,
+      documentClassification: null,
+      fallbackExtraction: false,
+      statuteReferences: [] as string[],
+      authorityScore: Number(row.authorityScore || 0),
+      isOverruled: Boolean(row.isOverruled || false),
+    } as unknown as CaseLaw;
+  }
+
+  private buildCatalogCourtFilter(courtRaw: string) {
+    const court = courtRaw.trim();
+    if (!court) return sql``;
+    const lower = court.toLowerCase();
+    if (lower.includes("balochistan") || lower.includes("quetta") || lower === "bhc") {
+      return sql`AND (
+        c.code = 'BHC' OR (
+          COALESCE(NULLIF(j.court_name_snapshot, ''), c.name, '') ~* '(balochistan.*high.?court|high.?court.*balochistan|quetta.*high.?court|^balochistan$|^balochistan .*bench)'
+          AND COALESCE(NULLIF(j.court_name_snapshot, ''), c.name, '') !~* '(tribunal|sindh|commissioner)'
+        )
+      )`;
+    }
+    if (lower.includes("supreme court") || lower === "sc") {
+      return sql`AND (c.code = 'SC' OR (j.court_id IS NULL AND (j.court_name_snapshot ILIKE 'SUPREME-COURT%' OR j.court_name_snapshot ILIKE '%Supreme Court of Pakistan%'))) AND COALESCE(j.court_name_snapshot, '') NOT ILIKE '%AZAD%'`;
+    }
+    if (lower.includes("lahore") || lower === "lhc") {
+      return sql`AND (c.code = 'LHC' OR c.name ILIKE '%Lahore%' OR j.court_name_snapshot ILIKE '%Lahore%')`;
+    }
+    if (lower.includes("sindh") || lower.includes("karachi") || lower === "shc") {
+      return sql`AND (c.code = 'SHC' OR c.name ILIKE '%Sindh%' OR j.court_name_snapshot ILIKE '%Sindh%' OR j.court_name_snapshot ILIKE '%Karachi%')`;
+    }
+    if (lower.includes("islamabad") || lower === "ihc") {
+      return sql`AND (c.code = 'IHC' OR c.name ILIKE '%Islamabad%' OR j.court_name_snapshot ILIKE '%Islamabad%')`;
+    }
+    if (lower.includes("peshawar") || lower === "phc") {
+      return sql`AND (c.code = 'PHC' OR c.name ILIKE '%Peshawar%' OR j.court_name_snapshot ILIKE '%Peshawar%')`;
+    }
+    if (lower.includes("shariat") || lower === "fsc") {
+      return sql`AND (c.code = 'FSC' OR c.name ILIKE '%Shariat%' OR j.court_name_snapshot ILIKE '%Shariat%')`;
+    }
+    const pat = `%${court}%`;
+    return sql`AND (c.name ILIKE ${pat} OR c.code ILIKE ${court} OR j.court_name_snapshot ILIKE ${pat})`;
+  }
+
+  async searchJudgmentsCatalog(options: JudgmentCatalogSearchOptions = {}): Promise<CaseLaw[]> {
+    const safeQuery = String(options.query || "").trim();
+    const safeLimit = Math.max(1, Math.min(100, Number(options.limit) || 25));
+    const safeOffset = Math.max(0, Math.min(5000, Math.floor(Number(options.offset) || 0)));
+    const sortMode = options.sort === "latest" || options.sort === "most_cited" ? options.sort : "relevance";
+
+    const parsedCitation = safeQuery ? parseCaseLawCitationParts(safeQuery) : null;
+    const yearRaw = Number.isInteger(Number(options.year)) ? Number(options.year) : parsedCitation?.year;
+    const year = yearRaw && yearRaw >= 1900 && yearRaw <= 2200 ? yearRaw : null;
+
+    const reportRaw = String(options.report || parsedCitation?.report || "").trim();
+    const pageRaw = Number.isInteger(Number(options.page)) ? Number(options.page) : parsedCitation?.page;
+    const page = pageRaw && pageRaw > 0 ? pageRaw : null;
+    const courtRaw = String(options.court || "").trim();
+
+    let journalFilter = sql``;
+    if (reportRaw && reportRaw.toLowerCase() !== "all") {
+      const normReport = reportRaw.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const matchedJournals = await db
+        .select({ id: lawJournals.id })
+        .from(lawJournals)
+        .where(
+          or(
+            ilike(lawJournals.code, reportRaw),
+            sql`lower(regexp_replace(${lawJournals.code}, '[^a-zA-Z0-9]', '', 'g')) = ${normReport}`,
+          ),
+        );
+      const journalIds: number[] = matchedJournals.map((j: { id: number }) => j.id);
+      if (journalIds.length > 0) {
+        const idList = sql.join(journalIds.map((id: number) => sql`${id}`), sql`, `);
+        journalFilter = sql`AND j.journal_id IN (${idList})`;
+      } else {
+        journalFilter = sql`AND (l.code ILIKE ${reportRaw} OR j.citation_string ILIKE ${"%" + reportRaw + "%"})`;
+      }
+    }
+
+    const yearFilter = year ? sql`AND j.year = ${year}` : sql``;
+    const pageFilter = page ? sql`AND j.page = ${page}` : sql``;
+    const courtFilter = this.buildCatalogCourtFilter(courtRaw);
+    const provenanceFilter = sql`j.is_active = true AND j.canonical_judgment_id IS NULL AND (j.text_status = 'own' OR (j.full_text IS NULL AND j.pdf_url IS NOT NULL))`;
+
+    const formatCatalogRows = (rawRows: any[]) =>
+      rawRows.map((row) => {
+        const mapped = this.formatJudgmentRowToCaseLaw(row) as any;
+        mapped.textIntegrity = row.textStatus === "own" ? "own" : "unverified";
+        return mapped as CaseLaw;
+      });
+
+    const SECTION_NUMBER_RE = /^\d+[a-z]?(-[a-z0-9]+)?$/;
+    const YEAR_RE = /^(18|19|20)\d{2}$/;
+    const allTokens = safeQuery
+      .toLowerCase()
+      .split(/[^a-z0-9\-]+/)
+      .map((t) => t.replace(/^-+|-+$/g, ""))
+      .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
+
+    let queryTokens = [...new Set(allTokens)].slice(0, 6);
+    if (parsedCitation) {
+      const stripParts = new Set([
+        String(parsedCitation.year),
+        String(parsedCitation.report).toLowerCase(),
+        String(parsedCitation.page),
+      ]);
+      queryTokens = queryTokens.filter((t) => !stripParts.has(t));
+    }
+
+    const collected: any[] = [];
+    const seenRowIds = new Set<string>();
+    const appendRows = (rows: any[]) => {
+      for (const r of rows) {
+        const id = String(r.id || "");
+        if (!id || seenRowIds.has(id)) continue;
+        seenRowIds.add(id);
+        collected.push(r);
+      }
+    };
+
+    const orderByStructured =
+      sortMode === "most_cited"
+        ? sql`ORDER BY j.authority_score DESC, j.year DESC, j.page DESC, j.id`
+        : sql`ORDER BY j.year DESC, j.page DESC, j.id`;
+
+    // Path A: Pure citation / filter browse (no keyword tokens remaining)
+    if (queryTokens.length === 0) {
+      const res = await db.execute(sql`
+        SELECT
+          j.id, j.year, j.page, j.citation_string as "citationString", j.title,
+          j.petitioner, j.respondent, j.headnotes, j.decision_date as "decisionDate", j.bench,
+          j.text_status as "textStatus",
+          LEFT(j.full_text, 1500) as "fullTextHead",
+          c.name as "courtName", j.court_name_snapshot as "courtSnapshot", l.code as "journalCode",
+          j.authority_score as "authorityScore", j.is_overruled as "isOverruled"
+        FROM judgments j
+        LEFT JOIN courts_ref c ON j.court_id = c.id
+        INNER JOIN law_journals l ON j.journal_id = l.id
+        WHERE ${provenanceFilter}
+          ${yearFilter}
+          ${journalFilter}
+          ${pageFilter}
+          ${courtFilter}
+        ${orderByStructured}
+        LIMIT ${safeLimit}
+        OFFSET ${safeOffset}
+      `);
+      appendRows(res.rows as any[]);
+      return formatCatalogRows(collected);
+    }
+
+    // Path B: Keyword / title / party / topic search (GIN FTS first, then full-text FTS without re-ranking TOAST blobs, then pg_trgm ILIKE)
+    const isPriorityToken = (t: string) => !YEAR_RE.test(t) && (SECTION_NUMBER_RE.test(t) || t.length >= 4);
+    const orderedTokens = [
+      ...queryTokens.filter(isPriorityToken),
+      ...queryTokens.filter((t) => !isPriorityToken(t)),
+    ].slice(0, 6);
+    const tsNarrow = orderedTokens.slice(0, 3).join(" & ");
+    const tsBroad = orderedTokens.join(" | ");
+    const targetWindow = safeOffset + safeLimit;
+
+    const runFtsQuery = async (tsExpr: ReturnType<typeof sql>, tsq: string, rankExpr: ReturnType<typeof sql>, fetchLimit: number) => {
+      const ftsOrder =
+        sortMode === "latest"
+          ? sql`ORDER BY j.year DESC, j.page DESC, j.id`
+          : sortMode === "most_cited"
+            ? sql`ORDER BY j.authority_score DESC, relevance DESC, j.year DESC`
+            : sql`ORDER BY relevance DESC, j.year DESC`;
+
+      const res = await db.execute(sql`
+        WITH candidates AS (
+          SELECT j.id,
+            ${rankExpr} as relevance
+          FROM judgments j
+          LEFT JOIN courts_ref c ON j.court_id = c.id
+          INNER JOIN law_journals l ON j.journal_id = l.id
+          WHERE ${provenanceFilter}
+            AND (${tsExpr}) @@ to_tsquery('simple', ${tsq})
+            ${yearFilter}
+            ${journalFilter}
+            ${pageFilter}
+            ${courtFilter}
+          ${ftsOrder}
+          LIMIT ${Math.max(fetchLimit, targetWindow * 2)}
+        )
+        SELECT
+          j.id, j.year, j.page, j.citation_string as "citationString", j.title,
+          j.petitioner, j.respondent, j.headnotes, j.decision_date as "decisionDate", j.bench,
+          j.text_status as "textStatus",
+          LEFT(j.full_text, 1500) as "fullTextHead",
+          c.name as "courtName", j.court_name_snapshot as "courtSnapshot", l.code as "journalCode",
+          j.authority_score as "authorityScore", j.is_overruled as "isOverruled",
+          cand.relevance
+        FROM candidates cand
+        INNER JOIN judgments j ON cand.id = j.id
+        LEFT JOIN courts_ref c ON j.court_id = c.id
+        INNER JOIN law_journals l ON j.journal_id = l.id
+        ${ftsOrder}
+      `);
+      return res.rows as any[];
+    };
+
+    // Tier 1: Fast GIN-indexed title + headnotes FTS
+    const phrasePat = `%${safeQuery}%`;
+    const titleHeadRank = sql`(ts_rank_cd(j.tsv_title_headnotes, to_tsquery('simple', ${tsBroad})) + CASE WHEN j.citation_string ILIKE ${phrasePat} THEN 5.0
+        WHEN j.title ILIKE ${phrasePat} THEN 3.0
+        WHEN j.petitioner ILIKE ${phrasePat} OR j.respondent ILIKE ${phrasePat} THEN 2.0
+        ELSE 0.0 END)`;
+    appendRows(await runFtsQuery(sql`j.tsv_title_headnotes`, tsNarrow, titleHeadRank, targetWindow));
+
+    if (collected.length < targetWindow && orderedTokens.length > 1) {
+      appendRows(await runFtsQuery(sql`j.tsv_title_headnotes`, tsBroad, titleHeadRank, targetWindow));
+    }
+
+    // Tier 2: GIN-indexed full_text FTS ONLY when title+headnotes returned 0 rows
+    // Cap candidate scan before sorting so broad statutory terms return sub-second instead of sorting 20k heap rows.
+    if (collected.length === 0) {
+      const fullTextVec = sql`to_tsvector('simple', ((((COALESCE(j.title, '') || ' ') || COALESCE(j.headnotes, '')) || ' ') || COALESCE(j.full_text, '')))`;
+      const res = await db.execute(sql`
+        WITH candidates AS (
+          SELECT j.id
+          FROM judgments j
+          LEFT JOIN courts_ref c ON j.court_id = c.id
+          INNER JOIN law_journals l ON j.journal_id = l.id
+          WHERE ${provenanceFilter}
+            AND (${fullTextVec}) @@ to_tsquery('simple', ${tsNarrow})
+            ${yearFilter}
+            ${journalFilter}
+            ${pageFilter}
+            ${courtFilter}
+          LIMIT ${Math.max(40, targetWindow * 2)}
+        )
+        SELECT
+          j.id, j.year, j.page, j.citation_string as "citationString", j.title,
+          j.petitioner, j.respondent, j.headnotes, j.decision_date as "decisionDate", j.bench,
+          j.text_status as "textStatus",
+          LEFT(j.full_text, 1500) as "fullTextHead",
+          c.name as "courtName", j.court_name_snapshot as "courtSnapshot", l.code as "journalCode",
+          j.authority_score as "authorityScore", j.is_overruled as "isOverruled"
+        FROM candidates cand
+        INNER JOIN judgments j ON cand.id = j.id
+        LEFT JOIN courts_ref c ON j.court_id = c.id
+        INNER JOIN law_journals l ON j.journal_id = l.id
+        ${orderByStructured}
+      `);
+      appendRows(res.rows as any[]);
+    }
+
+    // Tier 3: pg_trgm ILIKE fallback on title/citation/parties for partial tokens/substrings
+    if (collected.length === 0) {
+      const perTokenExprs = orderedTokens.slice(0, 3).map((token) => {
+        const pat = `%${token}%`;
+        return sql`(j.title ILIKE ${pat} OR j.citation_string ILIKE ${pat} OR j.petitioner ILIKE ${pat} OR j.respondent ILIKE ${pat})`;
+      });
+      const trgmWhere = sql.join(perTokenExprs, sql` AND `);
+      const res = await db.execute(sql`
+        SELECT
+          j.id, j.year, j.page, j.citation_string as "citationString", j.title,
+          j.petitioner, j.respondent, j.headnotes, j.decision_date as "decisionDate", j.bench,
+          j.text_status as "textStatus",
+          LEFT(j.full_text, 1500) as "fullTextHead",
+          c.name as "courtName", j.court_name_snapshot as "courtSnapshot", l.code as "journalCode",
+          j.authority_score as "authorityScore", j.is_overruled as "isOverruled"
+        FROM judgments j
+        LEFT JOIN courts_ref c ON j.court_id = c.id
+        INNER JOIN law_journals l ON j.journal_id = l.id
+        WHERE ${provenanceFilter}
+          AND (${trgmWhere})
+          ${yearFilter}
+          ${journalFilter}
+          ${pageFilter}
+          ${courtFilter}
+        ${orderByStructured}
+        LIMIT ${safeLimit}
+        OFFSET ${safeOffset}
+      `);
+      appendRows(res.rows as any[]);
+      return formatCatalogRows(collected);
+    }
+
+    return formatCatalogRows(collected.slice(safeOffset, safeOffset + safeLimit));
+  }
+
+  // Direct citation string lookup on the 204k judgments table.
+  // Uses ILIKE on citationString only — single indexed column, fast even on large tables.
+  // Used by citation verification so tool-search citations (from this table) are found quickly.
   async searchJudgmentsByCitation(params: { year: number; journalCode?: string; page: number; court?: string }): Promise<CitationSearchResult[]> {
     const conditions = [
       eq(judgments.year, params.year),
@@ -2990,31 +3346,42 @@ export class DatabaseStorage implements IStorage {
     }
     if (row.isActive === false) return undefined;
 
+    const treatment = sql<string>`case
+      when ${citationLinks.treatment} in ('overruled','distinguished','relied_upon')
+        and nullif(${citationLinks.contextExcerpt}, '') is not null
+      then ${citationLinks.treatment} else 'referred_to' end`;
+    const treatmentPriority = sql`case (${treatment})
+      when 'overruled' then 0 when 'distinguished' then 1 when 'relied_upon' then 2 else 3 end`;
     const madeBase = await db.select({
       id: citationLinks.id,
-      citationType: citationLinks.citationType,
+      citationType: treatment,
       contextExcerpt: sql<string>`left(${citationLinks.contextExcerpt}, 1000)`,
       citationText: sql<string>`left(${citationLinks.citationText}, 500)`,
       linkedJudgmentId: citationLinks.targetJudgmentId,
     })
       .from(citationLinks)
       .where(eq(citationLinks.sourceJudgmentId, id))
-      .orderBy(desc(citationLinks.createdAt))
+      .orderBy(treatmentPriority, citationLinks.id)
       .limit(26);
 
     const receivedBase = await db.select({
       id: citationLinks.id,
-      citationType: citationLinks.citationType,
+      citationType: treatment,
       contextExcerpt: sql<string>`left(${citationLinks.contextExcerpt}, 1000)`,
       citationText: sql<string>`left(${citationLinks.citationText}, 500)`,
       linkedJudgmentId: citationLinks.sourceJudgmentId,
     })
       .from(citationLinks)
       .where(eq(citationLinks.targetJudgmentId, id))
-      .orderBy(desc(citationLinks.createdAt))
+      .orderBy(treatmentPriority, citationLinks.id)
       .limit(26);
 
     const citationsTruncated = madeBase.length > 25 || receivedBase.length > 25;
+    const pending = await loadPendingCitationMentions(id, 25);
+    const unresolvedMentions = pending.mentions.map(({ id, citation, evidenceQuote }) => ({
+      id: -id, citationText: citation, contextExcerpt: evidenceQuote,
+      citationType: "referred_to", linkedJudgmentId: null, linkedCitation: null, linkedTitle: null,
+    }));
     madeBase.splice(25); receivedBase.splice(25);
     const linkedIds = Array.from(
       new Set(
@@ -3094,7 +3461,8 @@ export class DatabaseStorage implements IStorage {
       fullText: row.fullText,
       formattedText: row.hasFormattedText ? row.fullText : null,
       pdfUrl: row.pdfUrl,
-      citations: { made, received, truncated: citationsTruncated },
+      citations: { made: [...made, ...unresolvedMentions], received,
+        truncated: citationsTruncated || pending.total > unresolvedMentions.length },
     };
   }
 
@@ -4289,8 +4657,17 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteCaseFile(id: number, userId: string): Promise<void> {
-    await db.delete(caseFiles)
-      .where(and(eq(caseFiles.id, id), eq(caseFiles.userId, userId)));
+    await db.transaction(async (tx: DatabaseTransaction) => {
+      const match = and(eq(caseFiles.id, id), eq(caseFiles.userId, userId));
+      const [matter] = await tx.select({ id: caseFiles.id }).from(caseFiles).where(match).for("update");
+      if (!matter) return;
+
+      const deadlines = tx.select({ id: caseCompliance.id }).from(caseCompliance)
+        .where(eq(caseCompliance.caseId, id));
+      await tx.delete(diaryEntries).where(and(eq(diaryEntries.userId, userId),
+        inArray(diaryEntries.complianceId, deadlines)));
+      await tx.delete(caseFiles).where(match);
+    });
   }
 
   // Case Clients
@@ -4353,22 +4730,60 @@ export class DatabaseStorage implements IStorage {
     return rows;
   }
 
+  private async syncComplianceDiary(
+    tx: DatabaseTransaction,
+    item: CaseCompliance,
+  ): Promise<void> {
+    const linked = eq(diaryEntries.complianceId, item.id);
+    if (item.type !== "hearing" && item.type !== "filing_deadline") {
+      await tx.delete(diaryEntries).where(linked);
+      return;
+    }
+
+    const [matter] = await tx.select({
+      userId: caseFiles.userId, title: caseFiles.title, priority: caseFiles.priority,
+    }).from(caseFiles).where(eq(caseFiles.id, item.caseId));
+    if (!matter) throw new Error("Compliance item has no case file");
+
+    const entry = {
+      userId: matter.userId,
+      caseId: item.caseId,
+      complianceId: item.id,
+      date: item.dueDate.toISOString().slice(0, 10),
+      title: matter.title + " — " + item.title,
+      description: item.notes,
+      priority: matter.priority || "normal",
+      completed: item.status === "done",
+    };
+    const updated = await tx.update(diaryEntries).set(entry).where(linked).returning({ id: diaryEntries.id });
+    if (!updated.length) await tx.insert(diaryEntries).values(entry);
+  }
+
   async addCaseCompliance(entry: InsertCaseCompliance): Promise<CaseCompliance> {
-    const [created] = await db.insert(caseCompliance).values(entry).returning();
-    return created;
+    return db.transaction(async (tx: DatabaseTransaction) => {
+      const [created] = await tx.insert(caseCompliance).values(entry).returning();
+      await this.syncComplianceDiary(tx, created);
+      return created;
+    });
   }
 
   async updateCaseCompliance(id: number, caseId: number, updates: Partial<InsertCaseCompliance>): Promise<CaseCompliance | undefined> {
-    const [updated] = await db.update(caseCompliance)
-      .set(updates)
-      .where(and(eq(caseCompliance.id, id), eq(caseCompliance.caseId, caseId)))
-      .returning();
-    return updated;
+    return db.transaction(async (tx: DatabaseTransaction) => {
+      const [updated] = await tx.update(caseCompliance).set(updates)
+        .where(and(eq(caseCompliance.id, id), eq(caseCompliance.caseId, caseId))).returning();
+      if (updated) await this.syncComplianceDiary(tx, updated);
+      return updated;
+    });
   }
 
   async deleteCaseCompliance(id: number, caseId: number): Promise<void> {
-    await db.delete(caseCompliance)
-      .where(and(eq(caseCompliance.id, id), eq(caseCompliance.caseId, caseId)));
+    await db.transaction(async (tx: DatabaseTransaction) => {
+      const match = and(eq(caseCompliance.id, id), eq(caseCompliance.caseId, caseId));
+      const [item] = await tx.select({ id: caseCompliance.id }).from(caseCompliance).where(match).for("update");
+      if (!item) return;
+      await tx.delete(diaryEntries).where(eq(diaryEntries.complianceId, item.id));
+      await tx.delete(caseCompliance).where(match);
+    });
   }
 
   // Case Documents (junction)
@@ -4383,7 +4798,8 @@ export class DatabaseStorage implements IStorage {
       docSourceType: documents.sourceType,
     })
       .from(caseDocuments)
-      .innerJoin(documents, eq(caseDocuments.documentId, documents.id))
+      .innerJoin(caseFiles, eq(caseDocuments.caseId, caseFiles.id))
+      .innerJoin(documents, and(eq(caseDocuments.documentId, documents.id), eq(documents.userId, caseFiles.userId)))
       .where(eq(caseDocuments.caseId, caseId))
       .orderBy(desc(caseDocuments.addedAt));
     return rows;
@@ -4392,13 +4808,21 @@ export class DatabaseStorage implements IStorage {
   async getCaseDocumentIds(caseId: number): Promise<number[]> {
     const rows = await db.select({ documentId: caseDocuments.documentId })
       .from(caseDocuments)
+      .innerJoin(caseFiles, eq(caseDocuments.caseId, caseFiles.id))
+      .innerJoin(documents, and(eq(caseDocuments.documentId, documents.id), eq(documents.userId, caseFiles.userId)))
       .where(eq(caseDocuments.caseId, caseId));
     return rows.map((r: { documentId: number }) => r.documentId);
   }
 
-  async linkDocumentToCase(entry: InsertCaseDocument): Promise<CaseDocument> {
-    const [created] = await db.insert(caseDocuments).values(entry).returning();
-    return created;
+  async linkDocumentToCase(entry: InsertCaseDocument, userId: string): Promise<CaseDocument | undefined> {
+    return db.transaction(async (tx: DatabaseTransaction) => {
+      const [owned] = await tx.select({ id: documents.id }).from(documents)
+        .innerJoin(caseFiles, and(eq(caseFiles.id, entry.caseId), eq(caseFiles.userId, documents.userId)))
+        .where(and(eq(documents.id, entry.documentId), eq(documents.userId, userId)));
+      if (!owned) return undefined;
+      const [created] = await tx.insert(caseDocuments).values(entry).returning();
+      return created;
+    });
   }
 
   async unlinkDocumentFromCase(caseId: number, documentId: number): Promise<void> {
@@ -4471,15 +4895,49 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateDiaryEntry(id: number, userId: string, updates: Partial<{ title: string; description: string; time: string; date: string; caseId: number | null; priority: string; completed: boolean; outcome: string; nextDate: string }>): Promise<any> {
-    const [updated] = await db.update(diaryEntries).set(updates as any)
-      .where(and(eq(diaryEntries.id, id), eq(diaryEntries.userId, userId)))
-      .returning();
-    return updated;
+    return db.transaction(async (tx: DatabaseTransaction) => {
+      const match = and(eq(diaryEntries.id, id), eq(diaryEntries.userId, userId));
+      const [entry] = await tx.select({ complianceId: diaryEntries.complianceId, caseId: diaryEntries.caseId })
+        .from(diaryEntries).where(match);
+      if (!entry) return undefined;
+
+      if (entry.complianceId && entry.caseId) {
+        const { date, completed, title, description, caseId, ...diaryOnly } = updates;
+        const changes: Partial<InsertCaseCompliance> = {};
+        if (date !== undefined) changes.dueDate = new Date(date);
+        if (completed !== undefined) changes.status = completed ? "done" : "pending";
+        if (title !== undefined) changes.title = title;
+        if (description !== undefined) changes.notes = description;
+        if (Object.keys(changes).length) {
+          const [item] = await tx.update(caseCompliance).set(changes).where(and(
+            eq(caseCompliance.id, entry.complianceId), eq(caseCompliance.caseId, entry.caseId),
+          )).returning();
+          if (!item) return undefined;
+          await this.syncComplianceDiary(tx, item);
+        }
+        if (!Object.keys(diaryOnly).length) {
+          const [updated] = await tx.select().from(diaryEntries).where(match);
+          return updated;
+        }
+        const [updated] = await tx.update(diaryEntries).set(diaryOnly as Partial<typeof diaryEntries.$inferInsert>)
+          .where(match).returning();
+        return updated;
+      }
+
+      const [updated] = await tx.update(diaryEntries).set(updates as Partial<typeof diaryEntries.$inferInsert>)
+        .where(match).returning();
+      return updated;
+    });
   }
 
-  async deleteDiaryEntry(id: number, userId: string): Promise<void> {
-    await db.delete(diaryEntries)
-      .where(and(eq(diaryEntries.id, id), eq(diaryEntries.userId, userId)));
+  async deleteDiaryEntry(id: number, userId: string): Promise<boolean> {
+    const match = and(eq(diaryEntries.id, id), eq(diaryEntries.userId, userId));
+    const [deleted] = await db.delete(diaryEntries).where(and(match, isNull(diaryEntries.complianceId)))
+      .returning({ id: diaryEntries.id });
+    if (deleted) return true;
+    const [linked] = await db.select({ id: diaryEntries.id }).from(diaryEntries)
+      .where(and(match, isNotNull(diaryEntries.complianceId)));
+    return !linked;
   }
 
   // --- Notification Preferences ---
@@ -5059,7 +5517,7 @@ export async function ensureSearchIndexes(): Promise<void> {
           chunk_index integer NOT NULL,
           content text NOT NULL,
           token_count integer NOT NULL,
-          embedding vector(384) NOT NULL,
+          embedding vector(1024) NOT NULL,
           created_at timestamp DEFAULT now()
         )
       `,
@@ -5212,7 +5670,23 @@ export async function ensureSearchIndexes(): Promise<void> {
     { label: "idx_style_memory_chunks_unique", stmt: sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_style_memory_chunks_unique ON style_memory_chunks (sample_id, chunk_index)` },
     { label: "idx_style_memory_events_scope", stmt: sql`CREATE INDEX IF NOT EXISTS idx_style_memory_events_scope ON style_memory_events (module, user_id, org_id, created_at)` },
     { label: "idx_admin_knowledge_case_law_process_status", stmt: sql`CREATE INDEX IF NOT EXISTS idx_admin_knowledge_case_law_process_status ON admin_knowledge (category, case_law_process_status, id)` },
-    { label: "alter_style_memory_chunks_embedding_vector", stmt: sql`ALTER TABLE style_memory_chunks ALTER COLUMN embedding TYPE vector(384) USING embedding::vector` },
+    { label: "alter_style_memory_chunks_embedding_vector", stmt: sql`
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1 FROM pg_attribute
+          WHERE attrelid = 'style_memory_chunks'::regclass
+            AND attname = 'embedding' AND NOT attisdropped
+            AND format_type(atttypid, atttypmod) <> 'vector(1024)'
+        ) THEN
+          LOCK TABLE style_memory_chunks IN ACCESS EXCLUSIVE MODE;
+          IF EXISTS (SELECT 1 FROM style_memory_chunks WHERE embedding IS NOT NULL AND vector_dims(embedding) <> 1024) THEN
+            RAISE EXCEPTION 'Style Memory chunks must be re-embedded before migration to 1024 dimensions';
+          END IF;
+          ALTER TABLE style_memory_chunks ALTER COLUMN embedding TYPE vector(1024) USING embedding::vector;
+        END IF;
+      END
+      $$` },
     { label: "alter_style_memory_settings_last_backfill", stmt: sql`ALTER TABLE style_memory_settings ADD COLUMN IF NOT EXISTS last_backfill_at timestamp` },
     { label: "alter_style_memory_settings_updated_at", stmt: sql`ALTER TABLE style_memory_settings ADD COLUMN IF NOT EXISTS updated_at timestamp DEFAULT now()` },
     { label: "alter_users_session_epoch", stmt: sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS session_epoch integer NOT NULL DEFAULT 0` },

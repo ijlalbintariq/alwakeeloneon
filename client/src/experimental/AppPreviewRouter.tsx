@@ -1,7 +1,9 @@
 import { useAuth } from "@/hooks/use-auth";
 
-import React, { lazy, Suspense } from "react";
-import { Switch, Route, Redirect } from "wouter";
+import React, { lazy, Suspense, useDeferredValue, useEffect } from "react";
+import { Switch, Route, Redirect, useLocation } from "wouter";
+
+import { workspacePageImports, preloadWorkspacePage } from "./workspace-page-imports";
 
 // 1. Public Marketing & Informational Pages
 import PreviewLanding from "./pages/PreviewLanding";
@@ -29,69 +31,54 @@ const McpTutorialPage = lazy(() => import("@/pages/mcp-tutorial"));
 const OauthConsentPage = lazy(() => import("@/pages/oauth-consent"));
 
 // 3. Specialized Workstations & Admin Panel
-const PreviewContractDrafting = lazy(() => import("./pages/PreviewContractDrafting"));
+const PreviewContractDrafting = lazy(workspacePageImports["/preview/contracts"]);
 const PreviewAdminPanel = lazy(() => import("./pages/PreviewAdminPanel"));
 
 // 4. Established 14 Internal Workstations
-const PreviewDashboard = lazy(() => import("./pages/PreviewDashboard"));
-const PreviewChat = lazy(() => import("./pages/PreviewChat"));
-const PreviewDrafting = lazy(() => import("./pages/PreviewDrafting"));
-const PreviewJudgments = lazy(() => import("./pages/PreviewJudgments"));
+const PreviewDashboard = lazy(workspacePageImports["/preview/dashboard"]);
+const PreviewChat = lazy(workspacePageImports["/preview/chat"]);
+const PreviewDrafting = lazy(workspacePageImports["/preview/drafting"]);
+const PreviewJudgments = lazy(workspacePageImports["/preview/judgments"]);
 const PreviewTaxReturn = lazy(() => import("./pages/PreviewTaxReturn"));
-const PreviewCaseFiles = lazy(() => import("./pages/PreviewCaseFiles"));
+const PreviewCaseFiles = lazy(workspacePageImports["/preview/case-files"]);
 const BenchSimulator = lazy(() => import("@/pages/bench-simulator"));
-const PreviewDailyDiary = lazy(() => import("./pages/PreviewDailyDiary"));
-const PreviewSettings = lazy(() => import("./pages/PreviewSettings"));
-const PreviewKnowledgeVault = lazy(() => import("./pages/PreviewKnowledgeVault"));
-const PreviewBookmarks = lazy(() => import("./pages/PreviewBookmarks"));
-const PreviewHistory = lazy(() => import("./pages/PreviewHistory"));
-const PreviewOrganization = lazy(() => import("./pages/PreviewOrganization"));
-const PreviewDocumentAnalyzer = lazy(() => import("./pages/PreviewDocumentAnalyzer"));
+const PreviewDailyDiary = lazy(workspacePageImports["/preview/diary"]);
+const PreviewSettings = lazy(workspacePageImports["/preview/settings"]);
+const PreviewKnowledgeVault = lazy(workspacePageImports["/preview/knowledge-vault"]);
+const PreviewBookmarks = lazy(workspacePageImports["/preview/bookmarks"]);
+const PreviewHistory = lazy(workspacePageImports["/preview/history"]);
+const PreviewOrganization = lazy(workspacePageImports["/preview/organization"]);
+const PreviewDocumentAnalyzer = lazy(workspacePageImports["/preview/document-analyzer"]);
 const PreviewPublicJudgment = lazy(() => import("./pages/PreviewPublicJudgment"));
-const PreviewStatutes = lazy(() => import("./pages/PreviewStatutes"));
-const PreviewJudges = lazy(() => import("./pages/PreviewJudges"));
+const PreviewStatutes = lazy(workspacePageImports["/preview/statutes"]);
+const PreviewJudges = lazy(workspacePageImports["/preview/judges"]);
 const PreviewJudgeProfile = lazy(() => import("./pages/PreviewJudgeProfile"));
-const PreviewMostCited = lazy(() => import("./pages/PreviewMostCited"));
+const PreviewMostCited = lazy(workspacePageImports["/preview/most-cited"]);
 const PreviewCourtFeeCalculator = lazy(() => import("./pages/PreviewCourtFeeCalculator"));
 const JudgmentDirectoryPage = lazy(() => import("@/pages/judgment-directory"));
 const StatuteViewPage = lazy(() => import("@/pages/statute-view"));
 const NotFound = lazy(() => import("@/pages/not-found"));
 const OwnershipStatementPage = lazy(() => import("@/pages/ownership-statement"));
 
-const FallbackLoader = () => (
-  <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center text-[#0F172A] font-mono text-xs gap-3">
-    <div className="h-7 w-7 border-2 border-[#105B38]/20 border-t-[#105B38] rounded-full animate-spin" />
-    <span className="text-[#105B38] font-semibold tracking-wider">LOADING AL WAKEELO CHAMBERS PREVIEW...</span>
+const LoadingBar = () => (
+  <div role="status" className="pointer-events-none fixed inset-x-0 top-0 z-[10000] h-[3px] bg-primary/20">
+    <div className="h-full w-1/3 bg-primary motion-safe:animate-pulse" />
+    <span className="sr-only">Loading page</span>
   </div>
 );
 
-
-function ProtectedRoute({ path, component: Component }: { path: string, component: React.ComponentType }) {
+function ProtectedRoute({ component: Component }: { path: string; component: React.ComponentType }) {
   const { user, isLoading } = useAuth();
-  
-  if (isLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background/50 backdrop-blur-sm">
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-[#105B38]/10 flex items-center justify-center animate-pulse">
-            <div className="w-6 h-6 border-2 border-[#105B38] border-t-transparent rounded-full animate-spin" />
-          </div>
-          <p className="text-sm text-muted-foreground font-medium animate-pulse">Authenticating...</p>
-        </div>
-      </div>
-    );
-  }
-  
+  if (isLoading) return <LoadingBar />;
   if (!user) return <Redirect to="/preview/auth" />;
-  
-  return <Route path={path} component={Component} />;
+  return <Component />;
 }
 
 // Public judgment permalink (sitemap, IndexNow, ChatGPT/Google links).
 // Signed-in users get the full workspace view; visitors get the public preview.
 function JudgmentPermalink({ params }: { params: { id: string } }) {
   const { user, isLoading } = useAuth();
-  if (isLoading) return <FallbackLoader />;
+  if (isLoading) return <LoadingBar />;
   if (user) {
     const search = typeof window !== "undefined" ? window.location.search : "";
     return <Redirect to={`/preview/judgments/${params.id}${search}`} />;
@@ -100,9 +87,14 @@ function JudgmentPermalink({ params }: { params: { id: string } }) {
 }
 
 export const AppPreviewRouter: React.FC = () => {
+  const [location] = useLocation();
+  const pageLocation = useDeferredValue(location);
+  useEffect(() => preloadWorkspacePage(location), [location]);
+
   return (
-    <Suspense fallback={<FallbackLoader />}>
-      <Switch>
+    <Suspense fallback={<LoadingBar />}>
+      {pageLocation !== location && <LoadingBar />}
+      <Switch location={pageLocation}>
         {/* ================================================================= */}
         {/* 1. Public Marketing & Landing Pages                               */}
         {/* ================================================================= */}

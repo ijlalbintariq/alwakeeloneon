@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { Router, Request, Response } from "express";
 import { isAuthenticated } from "../replit_integrations/auth/replitAuth";
 import {
@@ -9,7 +10,13 @@ import {
 } from "../services/google-calendar/google-calendar-service";
 import { db } from "../db";
 import * as schema from "@shared/schema";
-import { eq, and, isNull } from "drizzle-orm";
+import { eq, and, gte, isNull } from "drizzle-orm";
+
+declare module "express-session" {
+  interface SessionData {
+    calendarOAuth?: { state: string; userId: string; redirectUri: string; expiresAt: number };
+  }
+}
 
 const router = Router();
 
@@ -26,7 +33,9 @@ router.get("/google/auth-url", isAuthenticated, (req: any, res: Response) => {
     const protocol = req.protocol === "https" || req.get("x-forwarded-proto") === "https" ? "https" : "http";
     const redirectUri = `${protocol}://${host}/api/calendar/google/callback`;
 
-    const authUrl = getGoogleCalendarAuthUrl(userId, redirectUri);
+    const state = randomBytes(32).toString("base64url");
+    const authUrl = getGoogleCalendarAuthUrl(state, redirectUri);
+    req.session.calendarOAuth = { state, userId, redirectUri, expiresAt: Date.now() + 10 * 60_000 };
     return res.json({ authUrl });
   } catch (err: any) {
     return res.status(500).json({ message: "Failed to generate auth URL", error: err.message });
@@ -37,20 +46,22 @@ router.get("/google/auth-url", isAuthenticated, (req: any, res: Response) => {
  * GET /api/calendar/google/callback
  * Handles OAuth 2.0 redirect from Google
  */
-router.get("/google/callback", async (req: Request, res: Response) => {
+router.get("/google/callback", isAuthenticated, async (req: Request, res: Response) => {
   const code = String(req.query.code || "");
-  const stateUserId = String(req.query.state || "");
+  const state = String(req.query.state || "");
   const error = req.query.error;
 
   if (error || !code) {
     return res.redirect(`/daily-diary?calendar_error=${encodeURIComponent(String(error || "Access Denied"))}`);
   }
 
-  const host = req.get("host");
-  const protocol = req.protocol === "https" || req.get("x-forwarded-proto") === "https" ? "https" : "http";
-  const redirectUri = `${protocol}://${host}/api/calendar/google/callback`;
-
-  const result = await exchangeCodeForTokens(code, redirectUri, stateUserId);
+  const authorization = req.session.calendarOAuth;
+  const userId = (req as Request & { user?: { id: string } }).user?.id;
+  if (!authorization || authorization.userId !== userId || authorization.state !== state || authorization.expiresAt < Date.now()) {
+    return res.redirect("/daily-diary?calendar_error=Authorization%20expired");
+  }
+  delete req.session.calendarOAuth;
+  const result = await exchangeCodeForTokens(code, authorization.redirectUri, authorization.userId);
 
   if (result.success) {
     return res.redirect("/daily-diary?calendar_connected=true");
@@ -120,6 +131,8 @@ router.post("/google/sync-all", isAuthenticated, async (req: any, res: Response)
       .where(
         and(
           eq(schema.diaryEntries.userId, userId),
+          gte(schema.diaryEntries.date, todayStr),
+          eq(schema.diaryEntries.completed, false),
           isNull(schema.diaryEntries.googleEventId)
         )
       );

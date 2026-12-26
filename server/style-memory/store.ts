@@ -68,7 +68,7 @@ export async function ensureStyleMemorySchema(): Promise<void> {
       chunk_index integer NOT NULL,
       content text NOT NULL,
       token_count integer NOT NULL,
-      embedding vector(384) NOT NULL,
+      embedding vector(1024) NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now()
     )
   `);

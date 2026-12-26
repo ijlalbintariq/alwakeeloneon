@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -125,12 +126,15 @@ export async function ocrPdfWithTesseract(
       return { text: "", pageCount: 0, language: preferredLanguage };
     }
 
+    const nano = createRequire(path.resolve("package.json"))("./server/nano/pages.cjs");
+    const recognized: string[] = await nano(pageImages.map(name => path.join(tempDir, name)), preferredLanguage, Math.floor(timeoutMs * 0.65));
     let lastError: unknown;
 
     for (const language of languageCandidates) {
       try {
         const parts: string[] = [];
-        for (const imageName of pageImages) {
+        for (const [index, imageName] of pageImages.entries()) {
+          if (recognized[index]) { parts.push(recognized[index]); continue; }
           const imagePath = path.join(tempDir, imageName);
           const { stdout } = await execFileAsync(
             "tesseract",

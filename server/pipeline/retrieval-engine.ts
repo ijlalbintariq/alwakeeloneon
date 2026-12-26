@@ -14,7 +14,10 @@
  *  - NEVER falls back to "recent case law" — that bypasses topic validation.
  */
 
-import { storage } from "../storage";
+import { cleanCaseTitle, extractSubstantiveSummary, storage } from "../storage";
+import { assessJudgmentIdentity, extractCitations, readJudgmentHeader, resolveJudgment } from "../citation-verify";
+import { judgments } from "../../shared/schema";
+import { sql } from "drizzle-orm";
 import { reviewCaseRelevance } from "./case-relevance";
 import { similaritySearch } from "../rag/vector-store";
 import { embedTextLocal } from "../rag/embedding-local";
@@ -391,6 +394,58 @@ function scoreCaseLawRowForCitationLookup(row: CaseLaw, intent: QueryIntent): nu
 // ---------------------------------------------------------------------------
 
 async function fetchCaseLaw(intent: QueryIntent, userId: string, limit: number, focusedQueries?: string[]): Promise<RetrievedCaseLaw[]> {
+  // An exact citation is a request for one judgment, including a parallel report.
+  // Use the same resolver as the judgment library and never substitute keyword hits.
+  if (intent.type === "citation-lookup") {
+    const compact = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const requested = extractCitations(intent.raw).find(citation => compact(citation) === compact(intent.raw));
+    if (requested) {
+      const match = await withTimeout(resolveJudgment(requested, {
+        id: judgments.id,
+        citation: judgments.citationString,
+        title: judgments.title,
+        petitioner: judgments.petitioner,
+        respondent: judgments.respondent,
+        court: judgments.courtNameSnapshot,
+        textStatus: judgments.textStatus,
+        authorityScore: judgments.authorityScore,
+        isOverruled: judgments.isOverruled,
+        opening: sql<string>`left(${judgments.fullText},16000)`,
+      }), CASELAW_TIMEOUT_MS, undefined);
+      if (!match || match.textStatus !== "own" || !match.opening) return [];
+
+      const identity = assessJudgmentIdentity(match);
+      if (identity.textIntegrity !== "own" || identity.identityConflict) return [];
+
+      const header = readJudgmentHeader(match.opening);
+      const parties = [match.petitioner, match.respondent].filter(Boolean).join(" vs ");
+      const row = {
+        id: parseInt(match.id.slice(0, 8), 16),
+        judgmentId: match.id,
+        citation: requested,
+        title: cleanCaseTitle(match.title || header.title || parties || `Case ${requested}`),
+        court: match.court || header.court || "",
+        summary: extractSubstantiveSummary(match.opening).slice(0, 600),
+        citationYear: null,
+        citationReport: null,
+        citationPage: null,
+        citationRole: "primary",
+        sourceType: "judgment",
+        sourceDocId: null,
+        sourceFilename: null,
+        documentClassification: "case_law",
+        fallbackExtraction: false,
+        keywords: [],
+        statuteReferences: [],
+        authorityScore: Number(match.authorityScore ?? 0),
+        isOverruled: Boolean(match.isOverruled),
+        tsvCitationTitleSummaryCourt: null,
+        textIntegrity: "own",
+      } satisfies CaseLaw & { judgmentId: string; textIntegrity: "own" };
+      return [{ row, relevanceScore: 100 }];
+    }
+  }
+
   const expandedQuery = intent.expandedQuery || intent.normalized;
   let usedRepairedIndex = false;
 
@@ -418,7 +473,9 @@ async function fetchCaseLaw(intent: QueryIntent, userId: string, limit: number, 
   }
 
   const judgmentKeywordPromise = withTimeout(
-    storage.searchJudgmentsByKeywords(judgmentSearchQuery, limit * 5).catch(() => [] as CaseLaw[]),
+    (process.env.RAG_EMBEDDING_PROVIDER === "bge-m3"
+      ? storage.searchJudgmentsCatalog({ query: judgmentSearchQuery, limit: limit * 5 })
+      : storage.searchJudgmentsByKeywords(judgmentSearchQuery, limit * 5)).catch(() => [] as CaseLaw[]),
     CASELAW_TIMEOUT_MS,
     [] as CaseLaw[],
   );

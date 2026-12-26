@@ -25,6 +25,7 @@ import crypto from "crypto";
 import { createHash } from "crypto";
 import { normalizePipelineModule } from "./intent-classifier";
 import { runRetrieval } from "./retrieval-engine";
+import { addBulletinContext } from "../bulletin-research";
 import { buildContext } from "./context-builder";
 import { understandLegalQuery, type QueryUnderstanding, INTENT_UNAVAILABLE } from "./semantic-intent";
 import { type ConversationTurn } from "./query-rewriter";
@@ -413,7 +414,9 @@ export async function gatherKnowledgeContextV2(
 ): Promise<string> {
   try {
     const result = await runKnowledgePipeline(query, userId, conversationHistory, context);
-    return result.contextString;
+    return result.intent?.needsCaseLaw
+      ? await addBulletinContext(result.retrievalQuery || query, result.contextString)
+      : result.contextString;
   } catch (err) {
     console.error("[Pipeline:Error]", err instanceof Error ? err.message : String(err));
     return "\n\n[SYSTEM SAFETY GATE — KNOWLEDGE PIPELINE ERROR]\n" +
@@ -433,7 +436,11 @@ export async function gatherKnowledgeWithHits(
   context?: { module?: string; sourceContext?: string; understanding?: QueryUnderstanding },
 ): Promise<PipelineRunResult> {
   try {
-    return await runKnowledgePipeline(query, userId, conversationHistory, context);
+    const result = await runKnowledgePipeline(query, userId, conversationHistory, context);
+    if (result.intent?.needsCaseLaw) {
+      result.contextString = await addBulletinContext(result.retrievalQuery || query, result.contextString);
+    }
+    return result;
   } catch (err) {
     console.error("[Pipeline:Error]", err instanceof Error ? err.message : String(err));
     return {

@@ -6,7 +6,7 @@ import type { QualityAssessment } from "../shared/quality-assessment";
 import { memorySafeConcurrency, readMemorySnapshot } from "./memory-guard";
 import { countWords } from "./text-memory";
 import { PAKISTANI_CONTRACT_TEMPLATES, CLAUSE_LIBRARY } from "./data/contractTemplates";
-import { resolveJudgment, assessJudgmentIdentity, protectJudgmentDetail, judgmentPdfUrl, judgmentSourceUrl, judgmentGeneratedPdfUrl, extractCitations, verifyCitations, citationMatchesCourt } from "./citation-verify";
+import { resolveJudgment, assessJudgmentIdentity, protectJudgmentDetail, judgmentPdfUrl, judgmentSourceUrl, judgmentGeneratedPdfUrl, extractCitations, buildResearchCitationReport, citationMatchesCourt } from "./citation-verify";
 import { recordMcpActivity, saveMcpDraftDocument } from "./mcp-activity";
 import { generateCourtJudgmentPdfBuffer } from "./judgment-pdf";
 import { sourceFileFormat } from "../shared/source-file-format";
@@ -54,7 +54,7 @@ import {
   searchHistory,
 } from "@shared/schema";
 import { and, gte, count, desc, eq, ilike, lt, sql, like, or, inArray, countDistinct, isNotNull, asc } from "drizzle-orm";
-import { db, dbAvailable, pool } from "./db";
+import { db, dbAvailable, pool, type DatabaseTransaction } from "./db";
 import { requireDatabase } from "./middleware/db-guard";
 import {
   assignCitationRolesToCases,
@@ -4765,7 +4765,9 @@ async function searchCaseLawWithFullText(args: {
 }): Promise<CaseLaw[]> {
   const query = String(args.query || "").trim();
   const sourceTextLoader = createCachedCaseLawSourceTextLoader(args.userId);
-  const baseResultsPromise = storage.searchCaseLaw(args.query, args.limit, {
+  const baseResultsPromise = process.env.RAG_EMBEDDING_PROVIDER === "bge-m3"
+    ? storage.searchJudgmentsCatalog({ query, year: args.year, report: args.report, page: args.page, court: args.court, sort: args.sort, limit: args.limit })
+    : storage.searchCaseLaw(args.query, args.limit, {
     year: args.year,
     report: args.report,
     page: args.page,
@@ -8031,6 +8033,8 @@ async function seedLegalData() {
   }
 }
 
+import { searchBulletinSummaries } from "./bulletin-research";
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -8199,6 +8203,20 @@ app.post("/api/admin/blogs/generate", async (req: any, res) => {
   await setupAuth(app);
   app.use(judgmentTrafficLimiter);
   registerAuthRoutes(app);
+
+  app.get("/api/research/lhc-bulletins", async (req, res) => {
+    if (!getUserId(req)) return res.status(401).json({ error: "Sign in to search bulletin summaries." });
+    const query = typeof req.query.q === "string" ? req.query.q : undefined;
+    const judgmentId = typeof req.query.judgmentId === "string" ? req.query.judgmentId : undefined;
+    try {
+      const summaries = await searchBulletinSummaries({ query, judgmentId, limit: 4 });
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.json({ summaries });
+    } catch {
+      return res.status(503).json({ error: "Bulletin search is temporarily unavailable." });
+    }
+  });
+
   app.use("/api/calendar", calendarRouter);
   app.use("/api/bench", benchRouter);
 
@@ -10368,37 +10386,17 @@ app.post("/api/admin/blogs/generate", async (req: any, res) => {
       const parsed = z.object({
         type: z.enum(["hearing", "filing_deadline", "compliance", "limitation", "identity", "letter_of_authority", "client_matter_enquiry", "action_agreed_form", "client_care_letter", "conflict_check", "other"]),
         title: z.string().min(1).max(300),
-        dueDate: z.string().min(1),
+        dueDate: z.string().refine(value => Number.isFinite(Date.parse(value)), "Invalid due date"),
         court: z.string().max(200).optional(),
         judge: z.string().max(200).optional(),
         status: z.enum(["pending", "done", "missed", "adjourned"]).optional(),
         notes: z.string().max(2000).optional(),
         documentId: z.number().int().positive().optional(),
       }).parse(req.body);
-      const created = await storage.addCaseCompliance({
-        ...parsed,
-        caseId,
-        dueDate: new Date(parsed.dueDate),
-      });
-
-      // Auto-create diary entry for hearing/filing_deadline types
-      if (parsed.type === "hearing" || parsed.type === "filing_deadline") {
-        try {
-          await storage.addDiaryEntry({
-            userId,
-            date: parsed.dueDate.slice(0, 10), // YYYY-MM-DD
-            title: `${cf.title} — ${parsed.title}`,
-            caseId,
-            complianceId: created.id,
-            priority: cf.priority || "normal",
-            description: parsed.notes || undefined,
-          });
-        } catch (diaryErr) {
-          console.error("[Auto-Diary] Failed to auto-create diary entry:", diaryErr);
-          // Non-fatal: don't fail the compliance creation
-        }
+      if (parsed.documentId && !await storage.getDocumentById(parsed.documentId, userId)) {
+        return res.status(404).json({ message: "Document not found" });
       }
-
+      const created = await storage.addCaseCompliance({ ...parsed, caseId, dueDate: new Date(parsed.dueDate) });
       res.status(201).json(created);
     } catch (err: any) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0]?.message });
@@ -10418,13 +10416,16 @@ app.post("/api/admin/blogs/generate", async (req: any, res) => {
       const parsed = z.object({
         type: z.enum(["hearing", "filing_deadline", "compliance", "limitation", "identity", "letter_of_authority", "client_matter_enquiry", "action_agreed_form", "client_care_letter", "conflict_check", "other"]).optional(),
         title: z.string().min(1).max(300).optional(),
-        dueDate: z.string().min(1).optional(),
+        dueDate: z.string().refine(value => Number.isFinite(Date.parse(value)), "Invalid due date").optional(),
         court: z.string().max(200).optional(),
         judge: z.string().max(200).optional(),
         status: z.enum(["pending", "done", "missed", "adjourned"]).optional(),
         notes: z.string().max(2000).optional(),
         documentId: z.number().int().positive().optional(),
       }).parse(req.body);
+      if (parsed.documentId && !await storage.getDocumentById(parsed.documentId, userId)) {
+        return res.status(404).json({ message: "Document not found" });
+      }
       const updates: any = { ...parsed };
       if (parsed.dueDate) updates.dueDate = new Date(parsed.dueDate);
       const updated = await storage.updateCaseCompliance(compId, caseId, updates);
@@ -10465,7 +10466,8 @@ app.post("/api/admin/blogs/generate", async (req: any, res) => {
         documentId: z.number().int().positive(),
         label: z.string().max(200).optional(),
       }).parse(req.body);
-      const created = await storage.linkDocumentToCase({ ...parsed, caseId });
+      const created = await storage.linkDocumentToCase({ ...parsed, caseId }, userId);
+      if (!created) return res.status(404).json({ message: "Document not found" });
       res.status(201).json(created);
     } catch (err: any) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0]?.message });
@@ -10642,7 +10644,9 @@ app.post("/api/admin/blogs/generate", async (req: any, res) => {
     const userId = getUserId(req);
     if (!userId) return res.sendStatus(401);
     try {
-      await storage.deleteDiaryEntry(Number(req.params.id), userId);
+      if (!await storage.deleteDiaryEntry(Number(req.params.id), userId)) {
+        return res.status(409).json({ message: "Remove this deadline from its case file." });
+      }
       res.json({ ok: true });
     } catch (err: any) {
       console.error("Error deleting diary entry:", err);
@@ -11686,9 +11690,11 @@ RAG POLICY (STRICT):
     const userId = getUserId(req);
     if (!userId) return res.sendStatus(401);
     try {
-      // Free tier: lifetime limit of 5 judgment searches (Voyage AI vector search costs money per query)
+      const query = String(req.query.q || "").trim();
+      const isCatalogBrowse = process.env.RAG_EMBEDDING_PROVIDER === "bge-m3" && !query;
+      // Filter-only catalog browsing does not consume the text-search allowance.
       const searchUserTier = normalizeTier(await storage.getUserTier(userId));
-      if (searchUserTier === "free") {
+      if (!isCatalogBrowse && searchUserTier === "free") {
         const searchCount = await storage.getJudgmentSearchCount(userId);
         if (searchCount >= 5) {
           return res.status(403).json({
@@ -11701,7 +11707,6 @@ RAG POLICY (STRICT):
         }
       }
 
-      const query = ((req.query.q as string) || "").trim();
       // The new judgment search page never recorded searches, so since the
       // 2026-09-03 UI cutover this, the most-used page, was invisible in the
       // data. Record here, server-side, so every client (web, Word add-in)
@@ -11734,6 +11739,19 @@ RAG POLICY (STRICT):
       else if (courtRaw === "BHC") mappedCourt = "Balochistan High Court";
       else if (courtRaw === "FSC") mappedCourt = "Federal Shariat Court";
 
+
+      if (process.env.RAG_EMBEDDING_PROVIDER === "bge-m3") {
+        const offsetRaw = Number(req.query.offset);
+        const offset = Number.isFinite(offsetRaw) ? Math.max(0, Math.min(5000, Math.floor(offsetRaw))) : 0;
+        const catalogSort = sortRaw === "most_cited" ? "most_cited" : sort;
+        const filters = { query, year, page, report, court: mappedCourt || undefined, sort: catalogSort, limit, offset } as const;
+        const catalog = await storage.searchJudgmentsCatalog(filters);
+        if (catalog.length || !query || offset || !parsedCitation) return res.json(catalog);
+        // A parallel reporter citation may be stored on a judgment under a different primary citation.
+        const alias = await resolveJudgment(query, { id: judgments.id, citation: judgments.citationString, court: judgments.courtNameSnapshot, title: judgments.title, summary: judgments.headnotes, year: judgments.year, page: judgments.page });
+        if (!alias || (mappedCourt && !alias.court?.toLowerCase().includes(mappedCourt.toLowerCase()))) return res.json([]);
+        return res.json([{ ...alias, judgmentId: alias.id, citation: query, sourceType: "judgment" }]);
+      }
 
       // Removed empty query guard to allow fetching latest cases globally
 
@@ -12453,38 +12471,35 @@ const [totalLinksResult] = await db.select({ cnt: count(citationLinks.id) }).fro
     const userId = getUserId(req);
     if (!userId) return res.sendStatus(401);
     try {
-      const { title, documentType, text, summary, overallRisk, findings } = req.body;
-      
-      const [newScan] = await db.insert(documentScans).values({
-        userId,
-        title: title || "Untitled Scan",
-        documentType: documentType || "Unknown",
-        text: text || "",
-        summary: summary || "",
-        overallRisk: overallRisk || "Medium",
-      }).returning();
+      const scan = z.object({
+        title: z.string().default("Untitled Scan"),
+        documentType: z.string().max(100).default("Unknown"),
+        text: z.string().default(""),
+        summary: z.string().default(""),
+        overallRisk: z.string().max(50).default("Medium"),
+        findings: z.array(z.object({
+          pillar: z.string().max(100).default("General"),
+          category: z.string().max(100).default("General"),
+          severity: z.string().max(50).default("warning"),
+          issue: z.string().default(""),
+          statuteRef: z.string().nullish(),
+          recommendation: z.string().default(""),
+          rawSnippet: z.string().nullish(),
+          isResolved: z.boolean().default(false),
+        })).default([]),
+      }).parse(req.body);
 
-      if (findings && Array.isArray(findings) && findings.length > 0) {
-        const findingsData = findings.map((f: any) => ({
-          scanId: newScan.id,
-          pillar: f.pillar || "General",
-          category: f.category || "General",
-          severity: f.severity || "warning",
-          issue: f.issue || "",
-          statuteRef: f.statuteRef || null,
-          recommendation: f.recommendation || "",
-          rawSnippet: f.rawSnippet || null,
-          isResolved: Boolean(f.isResolved)
-        }));
-        await db.insert(scanFindings).values(findingsData);
-      }
-
-      const completeScan = await db.query.documentScans.findFirst({
-        where: eq(documentScans.id, newScan.id),
-        with: { findings: true }
+      const { findings, ...details } = scan;
+      const result = await db.transaction(async (tx: DatabaseTransaction) => {
+        const [created] = await tx.insert(documentScans).values({ userId, ...details }).returning();
+        const saved = findings.length
+          ? await tx.insert(scanFindings).values(findings.map(finding => ({ ...finding, scanId: created.id }))).returning()
+          : [];
+        return { ...created, findings: saved };
       });
-      res.status(201).json({ scan: completeScan });
-    } catch (err) {
+      res.status(201).json({ scan: result });
+    } catch (err: any) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0]?.message });
       console.error("Save scan error:", err);
       res.status(500).json({ message: "Failed to save document scan" });
     }
@@ -12732,6 +12747,22 @@ const [totalLinksResult] = await db.select({ cnt: count(citationLinks.id) }).fro
           page,
           court: court || undefined,
         });
+        if (!matches.length && process.env.RAG_EMBEDDING_PROVIDER === "bge-m3") {
+          const citation = normalizedJournalQuery === "PLD"
+            ? `PLD ${year} ${court} ${page}`
+            : `${year} ${resolvedJournalCode} ${page}`;
+          const alias = await resolveJudgment(citation, {
+            id: judgments.id,
+            citation: judgments.citationString,
+            title: judgments.title,
+            court: judgments.courtNameSnapshot,
+            decisionDate: judgments.decisionDate,
+            pdfUrl: judgments.pdfUrl,
+          });
+          if (alias && (!court || citationMatchesCourt(citation, alias.court))) {
+            return res.json([{ ...alias, citation }]);
+          }
+        }
         return res.json(matches);
       }
 
@@ -13199,7 +13230,9 @@ Return ONLY the JSON object, no markdown fences or extra text.`;
       const rawJudgment = await storage.getJudgmentDetail(targetId);
       if (!rawJudgment) return res.status(404).json({ message: "Judgment not found" });
       const judgment = await protectJudgmentDetail(rawJudgment);
-      if (judgment.pdfUrl) return res.redirect(302, judgment.pdfUrl);
+      if (judgment.pdfUrl && !/^\/api\/(?:public\/)?judgments\/[a-f0-9-]+\/pdf$/i.test(judgment.pdfUrl)) {
+        return res.redirect(302, judgment.pdfUrl);
+      }
       if (judgment.textIntegrity !== "own") return res.status(409).json({ message: judgment.textWarning });
 
       const buf = generateCourtJudgmentPdfBuffer({
@@ -23492,52 +23525,40 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
   });
 
   app.post("/api/safepay/webhook", async (req, res) => {
+    const { getSafepayWebhookSecret, isSafepayConfigured, verifyPayment, fulfillSafepayPayment } = await import("./safepay");
+    const secret = getSafepayWebhookSecret();
+    if (!secret) {
+      return res.status(503).json({ message: "Webhook signing is not configured" });
+    }
+
+    const signature = req.get("x-sfpy-signature");
+    if (!signature || !/^[a-f0-9]{128}$/i.test(signature) || !Buffer.isBuffer(req.rawBody)) {
+      return res.status(401).json({ message: "Invalid webhook signature" });
+    }
+    const expected = crypto.createHmac("sha512", secret).update(req.rawBody).digest();
+    if (!crypto.timingSafeEqual(expected, Buffer.from(signature, "hex"))) {
+      return res.status(401).json({ message: "Invalid webhook signature" });
+    }
+
+    // Acknowledge unrelated events, including the provider's delivery probe.
+    if (req.body?.type !== "payment.succeeded") return res.sendStatus(200);
+    if (!isSafepayConfigured()) return res.sendStatus(503);
+    const tracker = req.body?.data?.tracker;
+    if (typeof tracker !== "string" || !/^track_[a-z0-9-]{1,120}$/i.test(tracker)) {
+      return res.status(400).json({ message: "Invalid payment tracker" });
+    }
+
     try {
-      const { isSafepayConfigured, verifyPayment, fulfillSafepayPayment } = await import("./safepay");
-      if (!isSafepayConfigured()) {
-        return res.status(503).json({ message: "Payment gateway is not configured" });
-      }
-
-      // Safepay webhook payloads can deliver tracker under .tracker, .token, .data.tracker, .data.token
-      const tracker =
-        req.body?.tracker ||
-        req.body?.data?.tracker ||
-        req.body?.token ||
-        req.body?.data?.token ||
-        req.body?.data?.tracker?.token ||
-        "";
-
-      if (!tracker) {
-        console.warn("[Safepay Webhook] Missing tracker in payload:", JSON.stringify(req.body));
-        return res.status(400).json({ message: "Missing tracker" });
-      }
-
-      // Verify payment with Safepay
+      const payment = await storage.getPaymentRecordByTracker(tracker);
+      if (!payment || payment.status === "completed") return res.sendStatus(200);
       const verification = await verifyPayment(tracker);
-
-      // Find the payment record
-      const paymentRecord = await storage.getPaymentRecordByTracker(tracker);
-      if (!paymentRecord) {
-        console.warn(`[Safepay Webhook] No payment record found for tracker: ${tracker}`);
-        return res.status(404).json({ message: "Payment record not found" });
-      }
-
-      if (paymentRecord.status === "completed") {
-        console.log(`[Safepay Webhook] Payment already completed for tracker: ${tracker}`);
-        return res.json({ message: "Already processed" });
-      }
-
-      if (verification.success) {
-        await fulfillSafepayPayment(tracker, verification.data);
-      } else {
-        await storage.updatePaymentRecordStatus(tracker, "failed", verification.data);
-        console.warn(`[Safepay Webhook] Payment verification failed: tracker=${tracker}, state=${verification.state}`);
-      }
-
-      res.json({ message: "OK" });
-    } catch (err: any) {
-      console.error("[Safepay Webhook] Error:", err?.message || err);
-      res.status(500).json({ message: "Webhook processing failed" });
+      if (!verification.success) return res.sendStatus(503);
+      const result = await fulfillSafepayPayment(tracker, verification.data);
+      if (!result.success) return res.sendStatus(503);
+      return res.sendStatus(200);
+    } catch {
+      console.error("[Safepay Webhook] Payment confirmation failed");
+      return res.sendStatus(503);
     }
   });
 
@@ -23714,8 +23735,6 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
 
       if (verification.success && paymentRecord.status === "pending") {
         await fulfillSafepayPayment(tracker, verification.data);
-      } else if (!verification.success && paymentRecord.status === "pending") {
-        await storage.updatePaymentRecordStatus(tracker, "failed", verification.data);
       }
 
       res.json({
@@ -24363,29 +24382,15 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
       const allowed = await checkUsageLimit(userId, "chat", res);
       if (!allowed) return;
 
-      const rawContext = await gatherKnowledgeContextV2(query, userId, undefined, { module: req.body.module });
+      const research = await gatherKnowledgeWithHits(query, userId, undefined, { module: req.body.module });
+      const rawContext = research.contextString;
+      const exactHit = research.intent?.type === "citation-lookup" && research.caseLawHits.length === 1
+        ? research.caseLawHits[0] : undefined;
       await logUsageCost(userId, "chat", "mcp-rag-context", query, rawContext, { userQuery: query, skipQualityLog: true });
       void logOutputQuality(userId, "legal-research", "mcp-rag-context", query, rawContext, { userQuery: query, operational: true });
       void recordMcpActivity({ userId, kind: "research", query });
 
-      // The RAG context carries citations as plain prose, and some of them come
-      // from an LLM-extracted index, so a citation in here is not evidence that
-      // the judgment exists. Check each one against the judgments table and say
-      // so inline, exactly as the MCP legal_research tool does.
-      // Capped exactly as the MCP tool caps it: each unresolvable citation costs
-      // an unindexed scan, so an uncapped list is a request-time hazard.
-      const rawCitations = extractCitations(rawContext).slice(0, 40);
-      const verifiedMap = await verifyCitations(rawCitations);
-      const citations = rawCitations.map((c) => ({
-        citation: c,
-        verified: false,
-        judgmentId: verifiedMap.get(c),
-      }));
-      const unverified = citations.filter((c) => !c.verified).map((c) => c.citation);
-
-      const banner = rawCitations.length === 0
-        ? "[CITATION VERIFICATION] No citations detected in this context. Do not introduce any citation of your own."
-        : `[CITATION VERIFICATION] Context excerpts are unverified. Do not attribute facts or holdings from this context to any citation. Inspect the corresponding judgment and independently verify its source.`;
+      const { citations, unverified, banner } = await buildResearchCitationReport(query, rawContext, exactHit);
 
       // Update key last used
       db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, req.mcpApiKeyId)).catch(() => {});

@@ -135,6 +135,34 @@ export function extractCitations(text: string): string[] {
   return [...out];
 }
 
+export async function buildResearchCitationReport(
+  query: string,
+  context: string,
+  exactHit?: { citation: string; id?: string | number },
+) {
+  const compact = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const requested = compact(query);
+  const rawCitations = extractCitations(context).slice(0, 40);
+  const verifiedMap = await verifyCitations(rawCitations);
+  const citations = rawCitations.map(citation => {
+    const judgmentId = verifiedMap.get(citation);
+    // Only an exact lookup tied to the hit from the verified judgment path can
+    // validate a citation here. Resolving a reference found in general context
+    // does not establish that the surrounding excerpt belongs to that judgment.
+    const verified = Boolean(judgmentId && exactHit?.id === judgmentId
+      && compact(citation) === requested && compact(exactHit.citation) === requested);
+    return { citation, verified, judgmentId };
+  });
+  const unverified = citations.filter(citation => !citation.verified).map(citation => citation.citation);
+  const banner = citations.length === 0
+    ? "[CITATION VERIFICATION] No citations detected in this context. Do not introduce any citation of your own."
+    : citations.some(citation => citation.verified)
+      ? "[CITATION VERIFICATION] The requested judgment matched its verified library record. Read it with get_judgment before relying on the holding. Treat every other citation as unverified."
+      : "[CITATION VERIFICATION] Context excerpts are unverified. Do not attribute facts or holdings from this context to any citation. Inspect the corresponding judgment and independently verify its source.";
+  return { citations, unverified, banner };
+}
+
+
 /**
  * Confirm each citation actually exists in the `judgments` table.
  * Exact normalized match only — never LIKE, which binds to the wrong case.
@@ -521,13 +549,25 @@ export function readJudgmentHeader(text: string): { title?: string; reported?: s
 /** Check internal consistency only; source authenticity still requires independent verification. */
 export function assessJudgmentIdentity(record: JudgmentIdentity): JudgmentIntegrity {
   const legacy = assessLegacyJudgmentIdentity(record);
-  if (legacy.textIntegrity === "own" || legacy.identityConflict || record.textStatus !== "own") return legacy;
+  if (legacy.textIntegrity === "own" || legacy.identityConflict || record.textStatus !== "own") {
+    return legacy;
+  }
   const independent = assessDocketIdentity(record);
-  return independent.textIntegrity === "own" && independent.courtVerified && independent.reportedCitationVerified
-    && !independent.identityConflict ? { textIntegrity: "own" } : legacy;
+  if (independent.textIntegrity === "own" && independent.courtVerified &&
+      independent.reportedCitationVerified && !independent.identityConflict) {
+    return { textIntegrity: "own" };
+  }
+  return legacy;
 }
 
 function assessLegacyJudgmentIdentity(record: JudgmentIdentity): JudgmentIntegrity {
+  if (record.textStatus === "own" && !String(record.citation || "").trim()) {
+    const identity = assessDocketIdentity(record);
+    if (identity.textIntegrity === "own" && identity.verificationBasis === "docket_court") {
+      return { textIntegrity: "own" };
+    }
+  }
+
   const body = String(record.opening || "").trim();
   if (record.textStatus === "mislabeled") return {
     textIntegrity: "mislabeled", belongsTo: String(record.textTrueCitation || "").trim() || undefined,

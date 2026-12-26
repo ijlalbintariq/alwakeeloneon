@@ -7,9 +7,14 @@ let cleanupAt = 0;
 /** Shared atomic counters: reconnecting, parallel workers and deploys cannot reset a daily cap. */
 export async function consumeJudgmentRequestBudget(buckets: JudgmentRequestBucket[]): Promise<Set<string>> {
   if (!pool) throw new Error("Judgment request budget database unavailable");
-  ready ||= pool.query(`CREATE TABLE IF NOT EXISTS judgment_request_budgets (
+  ready ||= pool.query("SELECT to_regclass('public.judgment_request_budgets') AS relation")
+    .then(({ rows }) => {
+      if (rows[0]?.relation) return;
+      return pool.query(`CREATE TABLE IF NOT EXISTS judgment_request_budgets (
     bucket TEXT PRIMARY KEY, request_count INTEGER NOT NULL, reset_at TIMESTAMPTZ NOT NULL
-  )`).catch((error: unknown) => { ready = undefined; throw error; });
+  )`);
+    })
+    .catch((error: unknown) => { ready = undefined; throw error; });
   await ready;
   const values: unknown[] = [];
   const tuples = buckets.map((bucket, index) => {

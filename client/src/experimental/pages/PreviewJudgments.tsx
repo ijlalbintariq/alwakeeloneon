@@ -52,6 +52,7 @@ import {
 } from "@/experimental/components/judgments/JudgmentReader";
 import { PrecedentCitationItem } from "@/experimental/components/judgments/OverruledAlertBanner";
 import { PrecedentGraph } from "@/experimental/components/judgments/PrecedentGraph";
+import { BulletinSources } from "@/experimental/components/judgments/BulletinSources";
 
 import {
   searchJudgments,
@@ -102,6 +103,7 @@ export const PreviewJudgments: React.FC = () => {
 
   // Two-Tier Search State
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [bulletinQuery, setBulletinQuery] = useState("");
   const [selectedJournal, setSelectedJournal] = useState<string>("All");
   const [selectedCourt, setSelectedCourt] = useState<string>("All Courts");
   const [selectedYear, setSelectedYear] = useState<string>("All Years");
@@ -350,6 +352,7 @@ export const PreviewJudgments: React.FC = () => {
     const yearToUse = overrideYear !== undefined ? overrideYear : selectedYear;
     
     if (page === 1) {
+      setBulletinQuery(q);
       setIsSearching(true);
       setHasSearched(true);
       setCurrentPage(1);
@@ -1000,6 +1003,8 @@ export const PreviewJudgments: React.FC = () => {
                 </div>
               </div>
 
+              <BulletinSources query={bulletinQuery} />
+
               {/* Search Results List */}
               {isSearching ? (
                 <div className="py-20 flex flex-col items-center justify-center gap-3 text-[#64748B] dark:text-[#94A3B8] dark:text-[#475569] font-mono text-xs shadow-xs rounded-2xl bg-white dark:bg-[#131E2E] border border-[#E2E8F0] dark:border-[#1E2D44]">
@@ -1282,9 +1287,12 @@ export const PreviewJudgments: React.FC = () => {
                 </div>
               </div>
 
+              <BulletinSources judgmentId={String(graphModalTarget.judgmentId || graphModalTarget.id)} />
+
               {/* Precedent Graph Instance */}
               <PrecedentGraph
                 currentCitation={graphModalTarget.citation}
+                currentJudgmentId={String(graphModalTarget.judgmentId || graphModalTarget.id)}
                 currentTitle={graphModalTarget.title}
                 citationsMade={graphModalTarget.citationsMade || []}
                 citationsReceived={graphModalTarget.citationsReceived || []}

@@ -366,6 +366,11 @@ export async function searchJudgments(
         }
       }
 
+      if (!res?.ok) {
+        const details = await res?.json().catch(() => ({}));
+        throw new Error(details?.message || "The judgment library is temporarily unavailable. Please try again.");
+      }
+
       if (res && res.ok) {
         const liveItems = await res.json();
         const itemsArray = Array.isArray(liveItems) ? liveItems : Array.isArray(liveItems?.results) ? liveItems.results : [];
@@ -400,7 +405,7 @@ export async function searchJudgments(
         }
       }
     } catch (e) {
-      console.warn("[Judgment Search] Live query encountered issue:", e);
+      throw e;
     }
   }
 
