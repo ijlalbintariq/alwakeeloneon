@@ -10,7 +10,7 @@ import { assessJudgmentIdentity as assessDocketIdentity, readJudgmentHeader as r
  */
 import { db, dbAvailable } from "./db";
 import { judgments, lawJournals } from "@shared/schema";
-import { eq, and, sql, isNull } from "drizzle-orm";
+import { eq, and, sql, isNull, inArray } from "drizzle-orm";
 import { formatJudgmentText } from "./lib/judgmentFormatter";
 
 /**
@@ -723,12 +723,25 @@ export async function resolveJudgment<T extends Record<string, any>>(raw: string
           court: row.__lookupCourt, textStatus: row.__lookupStatus, opening: row.__lookupOpening });
         if (reports.some(report => compact(report) === key)) matches.set(row.__lookupId, row);
       }
-      if (matches.size === 1) {
-        const { __lookupId, __lookupCourt, __lookupCitation, __lookupTitle, __lookupStatus, __lookupOpening, ...selected } =
-          matches.values().next().value;
+      let matched = matches.values().next().value;
+      if (matches.size > 1) {
+        // Separate reporter records can hold a byte-identical copy of one judgment.
+        const copies = await db.select({ text: judgments.fullText, court: judgments.courtNameSnapshot,
+          decisionDate: judgments.decisionDate }).from(judgments).where(and(active(),
+          inArray(judgments.id, [...matches.keys()]), eq(judgments.textStatus, "own")));
+        const first = copies[0];
+        const court = first?.court && courtIdentity(first.court);
+        if (copies.length !== matches.size || !first?.text || !court || !first.decisionDate
+          || !copies.every(copy => copy.text === first.text && !!copy.court && courtIdentity(copy.court) === court
+            && String(copy.decisionDate) === String(first.decisionDate))) return undefined;
+        matched = [...matches.values()].sort((a, b) =>
+          splitCitations(b.__lookupCitation).length - splitCitations(a.__lookupCitation).length
+          || a.__lookupId.localeCompare(b.__lookupId))[0];
+      }
+      if (matched) {
+        const { __lookupId, __lookupCourt, __lookupCitation, __lookupTitle, __lookupStatus, __lookupOpening, ...selected } = matched;
         return selected;
       }
-      if (matches.size > 1) return undefined;
       continue;
     }
     for (const variant of normalizeCitation(part)) {
