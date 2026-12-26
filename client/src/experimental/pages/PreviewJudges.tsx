@@ -152,7 +152,7 @@ export function PreviewJudges() {
             Pakistani Bench & Judiciary Directory
           </h1>
           <p className="text-base text-muted-foreground max-w-3xl">
-            Browse {total > 0 ? total.toLocaleString() : '...'} judges across Supreme Court & High Courts.
+            Browse {total > 0 ? total.toLocaleString() : '...'} judge names indexed from judgment records.
           </p>
         </div>
 
@@ -163,7 +163,7 @@ export function PreviewJudges() {
                 <Users className="w-6 h-6 text-[#105B38]" />
               </div>
               <div>
-                <p className="text-sm font-medium text-muted-foreground">Total Judges</p>
+                <p className="text-sm font-medium text-muted-foreground">Indexed Judge Names</p>
                 <h3 className="text-xl font-bold">{total.toLocaleString()}</h3>
               </div>
             </CardContent>

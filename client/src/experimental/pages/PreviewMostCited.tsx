@@ -45,7 +45,9 @@ interface JudgmentRank {
 interface Stats {
   totalLinks: number;
   totalJudgmentsCited: number;
-  topCourt: string;
+  topCourt: string | null;
+  fromYear: number | null;
+  toYear: number | null;
 }
 
 interface ApiResponse {
@@ -168,7 +170,7 @@ export function PreviewMostCited() {
             Most Cited Precedents
           </h1>
           <p className="text-base text-muted-foreground max-w-3xl">
-            Ranked by citation frequency across {data?.stats?.totalLinks !== undefined ? data.stats.totalLinks.toLocaleString() : '616,506'} inter-judgment citation links.
+            Ranked by the number of verified judgments that cite each precedent.
           </p>
         </div>
 
@@ -187,7 +189,7 @@ export function PreviewMostCited() {
           </Card>
           <Card className="bg-white dark:bg-card">
             <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Unique Judgments</CardTitle>
+              <CardTitle className="text-sm font-medium text-muted-foreground">Cited Judgments</CardTitle>
               <Hash className="h-4 w-4 text-[#10B981]" />
             </CardHeader>
             <CardContent>
@@ -203,18 +205,18 @@ export function PreviewMostCited() {
             </CardHeader>
             <CardContent>
               <div className="text-lg font-bold truncate">
-                {loading && !data ? <Skeleton className="h-8 w-32" /> : data?.stats.topCourt || 'Supreme Court'}
+                {loading && !data ? <Skeleton className="h-8 w-32" /> : data?.stats.topCourt || '—'}
               </div>
             </CardContent>
           </Card>
           <Card className="bg-white dark:bg-card">
             <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Coverage</CardTitle>
+              <CardTitle className="text-sm font-medium text-muted-foreground">Cited Report Years</CardTitle>
               <Calendar className="h-4 w-4 text-[#10B981]" />
             </CardHeader>
             <CardContent>
               <div className="text-xl font-bold">
-                {loading && !data ? <Skeleton className="h-8 w-24" /> : '1947 - Present'}
+                {loading && !data ? <Skeleton className="h-8 w-24" /> : data?.stats.fromYear && data.stats.toYear ? `${data.stats.fromYear} – ${data.stats.toYear}` : '—'}
               </div>
             </CardContent>
           </Card>

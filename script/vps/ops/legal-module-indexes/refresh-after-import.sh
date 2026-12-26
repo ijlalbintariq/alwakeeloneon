@@ -4,12 +4,13 @@ umask 077
 cd /opt/alwakeelo/legal-module-indexes
 exec 9>/run/alwakeelo-legal-index.lock
 flock -n 9 || exit 0
-version=$({ sha256sum index.py; /opt/alwakeelo/ps -qAt <<'SQL'
+version=$({ sha256sum index.py run-index.sh export-verified-reports.mjs; /opt/alwakeelo/ps -qAt <<'SQL'
 SELECT md5(concat_ws(':',
   (SELECT count(*) FROM oracle_delivery),
   (SELECT max(imported_at) FROM oracle_delivery),
   (SELECT count(*) FROM saved_report_imports r JOIN judgments j ON j.id=r.judgment_id WHERE j.is_active AND j.text_status='own'),
   (SELECT max(r.imported_at) FROM saved_report_imports r JOIN judgments j ON j.id=r.judgment_id WHERE j.is_active AND j.text_status='own'),
+  (SELECT max(updated_at) FROM judgments WHERE is_active AND text_status='own'),
   (SELECT count(*) FROM desktop_metadata_repair_events)
 ));
 SQL

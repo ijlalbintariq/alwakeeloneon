@@ -2,7 +2,13 @@
 set -euo pipefail
 umask 077
 cd /opt/alwakeelo/legal-module-indexes
-if [[ ${1:-} != --load-existing ]]; then /opt/alwakeelo/venv/bin/python index.py; fi
+if [[ ${1:-} != --load-existing ]]; then
+  web="web-$(cat /opt/alwakeelo/service.id)"
+  docker exec -i "$web" node --env-file=/run/aw.env --import tsx --input-type=module \
+    < export-verified-reports.mjs > verified-reports.jsonl.tmp
+  mv verified-reports.jsonl.tmp verified-reports.jsonl
+  /opt/alwakeelo/venv/bin/python index.py
+fi
 {
 cat <<'SQL'
 BEGIN;
@@ -28,6 +34,10 @@ FROM imported_edges i
 JOIN judgments s ON s.id=i.source_id AND s.is_active AND s.text_status='own' AND s.canonical_judgment_id IS NULL
 JOIN judgments t ON t.id=i.target_id AND t.is_active AND t.text_status='own' AND t.canonical_judgment_id IS NULL
 WHERE i.source_id<>i.target_id
+  AND NOT EXISTS (
+    SELECT 1 FROM citation_links existing
+    WHERE existing.source_judgment_id=i.source_id AND existing.target_judgment_id=i.target_id
+  )
 ON CONFLICT DO NOTHING;
 COMMIT;
 ANALYZE judge_case_links;

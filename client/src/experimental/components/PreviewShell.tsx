@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { PreviewHeader } from "./PreviewHeader";
 import { PreviewSidebar } from "./PreviewSidebar";
 import { PreviewCommandPalette } from "./PreviewCommandPalette";
@@ -7,7 +7,8 @@ import { TourProvider } from "./tour/TourContext";
 import { OnboardingTour } from "./tour/OnboardingTour";
 import "@/experimental/styles/preview-theme.css";
 import { cn } from "@/lib/utils";
-import { useLocation } from "wouter";
+import { Redirect, useLocation } from "wouter";
+import { useAuth } from "@/hooks/use-auth";
 
 interface PreviewShellProps {
   children: React.ReactNode;
@@ -41,46 +42,17 @@ export const PreviewShell: React.FC<PreviewShellProps> = ({
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
   const [referenceOpen, setReferenceOpen] = useState<boolean>(false);
-  const [authChecked, setAuthChecked] = useState<boolean>(false);
-  const [location, setLocation] = useLocation();
-
-  // Auth guard — redirect to /preview/auth if not authenticated
-  useEffect(() => {
-    const currentPath = window.location.pathname;
-    const isPublic = PUBLIC_PATHS.some(p => currentPath === p || currentPath.startsWith(p + "/"));
-    if (isPublic || standalone) {
-      setAuthChecked(true);
-      return;
-    }
-
-    fetch("/api/auth/user", { credentials: "include" })
-      .then(res => {
-        if (res.ok) {
-          setAuthChecked(true);
-        } else {
-          setLocation("/preview/auth");
-        }
-      })
-      .catch(() => {
-        setLocation("/preview/auth");
-      });
-  }, [location, standalone, setLocation]);
+  const [location] = useLocation();
+  const { user, isLoading } = useAuth();
+  const isPublic = PUBLIC_PATHS.some(path => location === path || location.startsWith(path + "/"));
+  if (!standalone && !isPublic) {
+    if (isLoading) return <div role="status" aria-label="Checking session" className="fixed inset-x-0 top-0 z-50 h-[3px] bg-primary motion-safe:animate-pulse" />;
+    if (!user) return <Redirect to="/preview/auth" />;
+  }
 
   const shouldHideSidebar = standalone || hideSidebar;
   const shouldHideHeader = standalone || hideHeader;
   const shouldRemovePadding = standalone || noPadding;
-
-  // Show loading state while checking auth on protected pages
-  if (!authChecked) {
-    return (
-      <div className="preview-theme-scope h-screen flex items-center justify-center bg-[#F8FAFC] dark:bg-[#0B131E]">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-3 border-[#105B38] border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm text-[#64748B] dark:text-[#94A3B8] dark:text-[#475569] font-medium">Verifying session...</p>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <TourProvider>

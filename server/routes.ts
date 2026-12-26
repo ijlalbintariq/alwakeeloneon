@@ -12364,75 +12364,59 @@ RAG POLICY (STRICT):
       else if (court === "BHC") courtFilter = "Balochistan High Court";
       else if (court === "FSC") courtFilter = "Federal Shariat Court";
 
-      const conditions = [];
-      if (courtFilter && courtFilter !== "ALL") conditions.push(ilike(judgments.courtNameSnapshot, `%${courtFilter}%`));
-      if (minYear > 0) conditions.push(sql`${judgments.year} >= ${minYear}`);
-      if (maxYear > 0) conditions.push(sql`${judgments.year} <= ${maxYear}`);
-
-      const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
-
-      // Group by target_judgment_id, fetch judgment details
-      let builder = db.select({
-        id: judgments.id,
-        citation: judgments.citationString,
-        title: judgments.title,
-        court: judgments.courtNameSnapshot,
-        year: judgments.year,
-        timesCited: count(citationLinks.id),
-      })
-      .from(citationLinks)
-      .innerJoin(judgments, eq(citationLinks.targetJudgmentId, judgments.id))
-      .where(whereClause)
-      .groupBy(judgments.id, judgments.citationString, judgments.title, judgments.courtNameSnapshot, judgments.year)
-      .orderBy(desc(count(citationLinks.id)))
-      .limit(limit)
-      .offset((page - 1) * limit);
-
-      const rows = await builder;
-
-      // Count query - need to wrap in a subquery or do count(distinct)
-      const countResult = await db.select({ total: countDistinct(citationLinks.targetJudgmentId) })
-        .from(citationLinks)
-        .innerJoin(judgments, eq(citationLinks.targetJudgmentId, judgments.id))
-        .where(whereClause);
-      const total = countResult[0]?.total || 0;
-
-      // Fetch 'Cited By' examples for the current page
-      const results = [];
-      let rank = (page - 1) * limit + 1;
-      
-      for (const row of rows) {
-        // Fetch up to 5 citations that cite THIS judgment
-        const citedBy = await db.select({
-          id: judgments.id,
-          citation: judgments.citationString,
-          title: judgments.title
-        })
-        .from(citationLinks)
-        .innerJoin(judgments, eq(citationLinks.sourceJudgmentId, judgments.id))
-        .where(eq(citationLinks.targetJudgmentId, row.id))
-        .limit(5);
-
-        results.push({
-          rank: rank++,
-          id: row.id,
-          citation: row.citation,
-          title: row.title,
-          court: row.court,
-          year: row.year,
-          timesCited: row.timesCited,
-          citedByExamples: citedBy
-        });
-      }
-
-      const courtsResult = await db.selectDistinct({ name: judgments.courtNameSnapshot }).from(judgments).where(isNotNull(judgments.courtNameSnapshot));
-      const courtsList = courtsResult.map((c: any) => c.name).filter(Boolean);
-
-const [totalLinksResult] = await db.select({ cnt: count(citationLinks.id) }).from(citationLinks);
+      const courtPattern = courtFilter && courtFilter !== "ALL" ? `%${courtFilter}%` : null;
+      const params = [courtPattern, minYear, maxYear, limit, (page - 1) * limit];
+      const { rows: [report] } = await pool.query(`
+        WITH ranked AS MATERIALIZED (
+          SELECT t.id, t.citation_string AS citation, t.title,
+                 coalesce(c.name, t.court_name_snapshot) AS court, t.year,
+                 count(DISTINCT l.source_judgment_id)::int AS "timesCited"
+          FROM citation_links l
+          JOIN judgments s ON s.id=l.source_judgment_id AND s.is_active AND s.text_status='own'
+            AND s.canonical_judgment_id IS NULL
+          JOIN judgments t ON t.id=l.target_judgment_id AND t.is_active AND t.text_status='own'
+            AND t.canonical_judgment_id IS NULL
+          LEFT JOIN courts_ref c ON c.id=t.court_id
+          WHERE l.source_judgment_id<>l.target_judgment_id
+            AND ($1::text IS NULL OR t.court_name_snapshot ILIKE $1 OR c.name ILIKE $1
+                 OR ($1 = '%Balochistan High Court%' AND coalesce(t.court_name_snapshot,c.name) ~* 'balochistan|quetta'))
+            AND ($2::int=0 OR t.year >= $2) AND ($3::int=0 OR t.year <= $3)
+          GROUP BY t.id, c.name
+        ), page_rows AS (
+          SELECT * FROM ranked ORDER BY "timesCited" DESC,id LIMIT $4 OFFSET $5
+        )
+        SELECT (SELECT count(*)::int FROM ranked) AS total,
+               (SELECT coalesce(sum("timesCited"),0)::int FROM ranked) AS "totalLinks",
+               (SELECT min(year) FROM ranked WHERE year>0) AS "fromYear",
+               (SELECT max(year) FROM ranked WHERE year>0) AS "toYear",
+               (SELECT court FROM ranked WHERE nullif(trim(court),'') IS NOT NULL
+                GROUP BY court ORDER BY sum("timesCited") DESC,court LIMIT 1) AS "topCourt",
+               (SELECT coalesce(jsonb_agg(to_jsonb(p) || jsonb_build_object('citedByExamples',examples.items)
+                            ORDER BY p."timesCited" DESC,p.id),'[]'::jsonb)
+                  FROM page_rows p
+                  CROSS JOIN LATERAL (
+                    SELECT coalesce(jsonb_agg(to_jsonb(sample) ORDER BY sample.id),'[]'::jsonb) AS items
+                    FROM (
+                      SELECT DISTINCT s.id,s.citation_string AS citation,s.title
+                      FROM citation_links l JOIN judgments s ON s.id=l.source_judgment_id
+                      WHERE l.target_judgment_id=p.id AND s.id<>p.id AND s.is_active
+                        AND s.text_status='own' AND s.canonical_judgment_id IS NULL
+                      ORDER BY s.id LIMIT 5
+                    ) sample
+                  ) examples
+                ) AS results
+      `, params);
+      const total = report.total;
+      const results = report.results.map((row: any, index: number) => ({ ...row, rank: (page - 1) * limit + index + 1 }));
+      const courtsResult = await db.selectDistinct({ name: judgments.courtNameSnapshot }).from(judgments)
+        .where(and(eq(judgments.isActive,true),isNotNull(judgments.courtNameSnapshot)));
+      const courtsList = courtsResult.map(c => c.name).filter(Boolean);
       const stats = {
-        totalLinks: totalLinksResult?.cnt || 0,
+        totalLinks: report.totalLinks,
         totalJudgmentsCited: total,
-        topCourt: "Supreme Court of Pakistan" // Standard logic
+        topCourt: report.topCourt,
+        fromYear: report.fromYear,
+        toYear: report.toYear,
       };
 
       res.json({
