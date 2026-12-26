@@ -11,6 +11,7 @@ RUN if ! sha256sum -c --status /tmp/vps-base-package-lock.sha256; then npm ci --
 COPY server/ server/
 COPY shared/ shared/
 COPY client/ client/
+COPY migrations/ migrations/
 COPY script/build-vps-server.ts script/
 RUN NODE_OPTIONS=--max-old-space-size=2048 ./node_modules/.bin/vite build \
  && ./node_modules/.bin/tsx script/build-vps-server.ts

@@ -18,13 +18,15 @@ test "$(git -C "$repo" rev-parse FETCH_HEAD)" = "$release"
 context=$(mktemp -d "$root/github-release.XXXXXX")
 trap 'rm -rf -- "$context"' EXIT
 git -C "$repo" archive "$release" \
-  client server shared package.json package-lock.json tsconfig.json vite.config.ts \
+  client server shared migrations package.json package-lock.json tsconfig.json vite.config.ts \
   script/build-vps-server.ts script/vps | tar -xf - -C "$context"
 
 previous=$(docker inspect --format '{{.Image}}' "$web")
 tag="alwakeelo-web:github-$release"
+base=alwakeelo-web:github-build-base
+docker tag "$previous" "$base"
 docker build -f "$context/script/vps/Dockerfile" \
-  --build-arg BASE_IMAGE="$previous" --build-arg RELEASE_COMMIT="$release" -t "$tag" "$context"
+  --build-arg BASE_IMAGE="$base" --build-arg RELEASE_COMMIT="$release" -t "$tag" "$context"
 docker tag "$previous" alwakeelo-web:before-github-release
 docker tag "$tag" alwakeelo-web:stage
 
