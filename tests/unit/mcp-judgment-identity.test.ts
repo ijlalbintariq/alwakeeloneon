@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assessJudgmentIdentity, prepareJudgmentDetail, judgmentPdfUrl } from "../../server/citation-verify";
+import { assessJudgmentIdentity, parseCitation, verifiedReportedCitations, prepareJudgmentDetail, judgmentPdfUrl } from "../../server/citation-verify";
 import { formatJudgmentText } from "../../server/lib/judgmentFormatter";
 
 const body = (title: string, citation: string, court = "Supreme Court") =>
@@ -189,4 +189,50 @@ test("citation continuations stop before judgment text and other metadata", () =
   }
   const inline = body(valid.title, "2020 SCMR 420 Result: cited 2019 PSC 631");
   assert.equal(assessJudgmentIdentity({ ...valid, citation: "2019 PSC 631", opening: inline }).identityConflict, true);
+});
+
+test("citation parser rejects future publication years without rejecting high page numbers", () => {
+  const journals = new Set(["YLR", "PLD", "PLCCS"]);
+  const future = new Date().getUTCFullYear() + 1;
+  assert.equal(parseCitation(`${future} YLR 248`, journals), null);
+  assert.equal(parseCitation(`PLD ${future} Supreme Court 378`, journals), null);
+  assert.deepEqual(parseCitation("2004 YLR 2064", journals), { year: 2004, journal: "YLR", page: 2064 });
+  assert.deepEqual(parseCitation("2004 PLC(CS) 378", journals), { year: 2004, journal: "PLCCS", page: 378 });
+});
+
+test("wrapped parallel journal citations must be confirmed by the judgment's own report field", () => {
+  const record = {
+    citation: "2020 PLD 57", title: "Qaiser Javed Khan vs The State",
+    court: "Supreme Court of Pakistan", textStatus: "own",
+    opening: [
+      "Court Name: Supreme Court of Pakistan", "Title: Qaiser Javed Khan vs The State",
+      "Case No.: Criminal Petition No. 733 of 2019",
+      "Reported As: KLR 2020 Supreme Court Cases 103, PLD 2020 Supreme Court 57, 2020 PSC",
+      "(Crl.) 70, 2019 SCP 374", "Result: Appeal allowed", "Judgment",
+      "An earlier judgment is cited as 2001 SCMR 5. ".repeat(10),
+    ].join("\n"),
+  };
+  assert.deepEqual(verifiedReportedCitations(record), [
+    "KLR 2020 Supreme Court Cases 103", "PLD 2020 Supreme Court 57",
+    "2020 PSC (Crl.) 70", "2019 SCP 374",
+  ]);
+  assert.deepEqual(verifiedReportedCitations({ ...record, citation: "2020 PLD 57, 2043 YLR 248" }), []);
+  assert.deepEqual(verifiedReportedCitations({ ...record, title: "A Different Person vs The State" }), []);
+});
+
+test("printed captions recover wrapped party names without attributing unrelated cases", () => {
+  const opening = [
+    "2026 Y L R", "2516", "[Balochistan]",
+    "Before Iqbal Ahmed Kasi and Sardar Ahmad Haleemi, JJ",
+    "Syed", "Nizam Shah", "alias Khan and", "another---Appellants",
+    "Versus", "The", "State", "---Respondent",
+    "Criminal", "Appeal No. 345 of 2025, decided on 25th May, 2026.",
+    "Judgment", "The following is a synthetic fixture for the reader. ".repeat(15),
+  ].join("\n");
+  const record = {
+    citation: "2026 YLR 2516", title: "Criminal Appeal No. 345 of 2025",
+    court: "Balochistan", textStatus: "own", opening,
+  };
+  assert.equal(assessJudgmentIdentity(record).textIntegrity, "own");
+  assert.notEqual(assessJudgmentIdentity({ ...record, title: "Another Person vs The State" }).textIntegrity, "own");
 });

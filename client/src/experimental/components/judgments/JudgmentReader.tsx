@@ -109,7 +109,6 @@ export const JudgmentReader: React.FC<JudgmentReaderProps> = ({
   const headnotesRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<HTMLDivElement>(null);
   const fullTextRef = useRef<HTMLDivElement>(null);
-  const orderRef = useRef<HTMLDivElement>(null);
 
   const scrollToSection = (ref: React.RefObject<HTMLDivElement | null>) => {
     ref.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -447,6 +446,7 @@ export const JudgmentReader: React.FC<JudgmentReaderProps> = ({
               );
               return (
                 <PrecedentGraph
+                  identityVerified={judgment.textIntegrity === "own"}
                   currentCitation={judgment.citation}
                   currentTitle={judgment.title}
                   citationsMade={edges.made}
@@ -476,10 +476,15 @@ export const JudgmentReader: React.FC<JudgmentReaderProps> = ({
                 readingTheme === "light" && "border-[#E2E8F0] dark:border-[#1E2D44] text-[#0F172A] dark:text-[#F8FAFC]"
               )}
             >
-              <div>IN THE {judgment.court?.toUpperCase() || "SUPREME COURT OF PAKISTAN"}</div>
+              {judgment.court && judgment.court !== "Court not recorded" ? <div>IN THE {judgment.court.toUpperCase()}</div> : <div>Court unconfirmed</div>}
               <div className="text-[11px] font-mono tracking-normal font-normal lowercase">
                 {judgment.citation}
               </div>
+              {judgment.reportedCitations && judgment.reportedCitations.length > 1 && (
+                <p className="mt-2 text-xs font-normal tracking-normal normal-case">
+                  Reported as {judgment.reportedCitations.join(" · ")}
+                </p>
+              )}
             </div>
 
             {/* Formatted Judgment Body with Paragraph Permalinks */}
@@ -498,7 +503,7 @@ export const JudgmentReader: React.FC<JudgmentReaderProps> = ({
                     <p>Searchable text unavailable. Read the original PDF below or open its link.</p>
                     <iframe title="Judgment PDF" src={judgment.pdfUrl} className="h-[75vh] w-full rounded-lg border" sandbox="allow-scripts allow-downloads" referrerPolicy="no-referrer" />
                   </div>
-                ) : <p>Full text not available.</p>
+                ) : <p>{judgment.textWarning || "Full text is unavailable for this record."}</p>
               ) : (
                 paragraphs.map((para, idx) => {
                   const paraNum = idx + 1;
@@ -541,18 +546,6 @@ export const JudgmentReader: React.FC<JudgmentReaderProps> = ({
               )}
             </div>
 
-            {/* Operative Order Stamp Footer */}
-            <div
-              ref={orderRef}
-              className={cn(
-                "pt-6 border-t text-center text-xs font-mono font-bold tracking-wider uppercase",
-                readingTheme === "obsidian" && "border-[#1E293B] text-[#64748B] dark:text-[#94A3B8] dark:text-[#475569]",
-                readingTheme === "cream" && "border-[#E7DEC8] text-[#92400E]",
-                readingTheme === "light" && "border-[#E2E8F0] dark:border-[#1E2D44] text-[#64748B] dark:text-[#94A3B8] dark:text-[#475569]"
-              )}
-            >
-              *** ORDER OF THE BENCH ACCORDINGLY RECORDED ***
-            </div>
           </div>
         </div>
 
@@ -646,14 +639,6 @@ export const JudgmentReader: React.FC<JudgmentReaderProps> = ({
                 >
                   <span>V. Full Judgment Opinion</span>
                   <span className="text-[10px] font-mono text-[#94A3B8] dark:text-[#475569] group-hover:text-[#105B38]">Court</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scrollToSection(orderRef)}
-                  className="w-full text-left p-2.5 rounded-xl hover:bg-[#F8FAFC] dark:bg-[#0B131E] text-[#334155] dark:text-[#CBD5E1] hover:text-[#105B38] flex items-center justify-between group transition-colors font-medium"
-                >
-                  <span>VI. Operative Order & Relief</span>
-                  <span className="text-[10px] font-mono text-[#94A3B8] dark:text-[#475569] group-hover:text-[#105B38]">Order</span>
                 </button>
               </div>
 

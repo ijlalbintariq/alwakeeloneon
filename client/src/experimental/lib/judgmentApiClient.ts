@@ -64,6 +64,7 @@ export interface JudgmentDetailData {
   fullText: string;
   pdfUrl: string | null;
   textIntegrity?: string;
+  reportedCitations?: string[];
   textWarning?: string | null;
   contentFormat?: string;
   bench?: string | null;
@@ -535,6 +536,7 @@ export async function getJudgmentDetail(
           headnotes: data.headnotes || data.summary || null,
           fullText: data.fullText || data.previewText || data.summary || "",
           textIntegrity: data.textIntegrity,
+          reportedCitations: data.reportedCitations,
           textWarning: data.textWarning,
           contentFormat: data.contentFormat,
           pdfUrl: data.pdfUrl || null,

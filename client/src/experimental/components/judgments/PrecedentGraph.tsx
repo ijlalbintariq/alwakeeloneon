@@ -36,6 +36,7 @@ import { generateAndDownloadCourtPdf } from "@/experimental/lib/judgmentPdfGener
 interface PrecedentGraphProps {
   currentCitation: string;
   currentTitle: string;
+  identityVerified?: boolean;
   citationsMade: PrecedentCitationItem[];
   citationsReceived: PrecedentCitationItem[];
   onSelectJudgment?: (judgmentId: string) => void;
@@ -44,6 +45,7 @@ interface PrecedentGraphProps {
 export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
   currentCitation,
   currentTitle,
+  identityVerified,
   citationsMade,
   citationsReceived,
   onSelectJudgment,
@@ -69,7 +71,7 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
     if (isDownloadingCurrentPdf) return;
     setIsDownloadingCurrentPdf(true);
     toast({
-      title: "Generating Court PDF...",
+      title: "Generating Judgment PDF...",
       description: `Preparing judgment PDF for "${currentCitation}".`,
     });
     try {
@@ -82,10 +84,10 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
         description: result.openedOriginal ? "Read or save the original file in the PDF viewer." : `Saved "${result.filename}" successfully.`,
       });
     } catch (err: any) {
-      console.error("Failed to generate Court PDF:", err);
+      console.error("Failed to generate Judgment PDF:", err);
       toast({
         title: "Download Failed",
-        description: err?.message || "Could not generate Court PDF.",
+        description: err?.message || "Could not generate Judgment PDF.",
         variant: "destructive",
       });
     } finally {
@@ -112,10 +114,10 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
         description: result.openedOriginal ? "Read or save the original file in the PDF viewer." : `Saved "${result.filename}" successfully.`,
       });
     } catch (err: any) {
-      console.error("Failed to generate Court PDF:", err);
+      console.error("Failed to generate Judgment PDF:", err);
       toast({
         title: "Download Failed",
-        description: err?.message || "Could not generate Court PDF for this precedent.",
+        description: err?.message || "Could not generate Judgment PDF for this precedent.",
         variant: "destructive",
       });
     } finally {
@@ -428,20 +430,20 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
             </button>
           </div>
 
-          {/* Download Official Court PDF for Anchor Precedent */}
+          {/* Download Official Judgment PDF for Anchor Precedent */}
           <button
             type="button"
             onClick={handleDownloadCurrentCourtPdf}
             disabled={isDownloadingCurrentPdf}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#105B38] hover:bg-[#0D4A2E] text-white text-xs font-bold transition-all shadow-xs disabled:opacity-50"
-            title="Download Court PDF for this judgment"
+            title="Download Judgment PDF for this judgment"
           >
             {isDownloadingCurrentPdf ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
               <Download className="w-3.5 h-3.5" />
             )}
-            <span>Court PDF</span>
+            <span>Judgment PDF</span>
           </button>
 
           {/* Export Citation Tree (.txt) */}
@@ -485,8 +487,7 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
       {totalCitations === 0 ? (
         <div className="py-12 text-center space-y-2 text-[#64748B] dark:text-[#94A3B8] dark:text-[#475569] bg-[#F8FAFC] dark:bg-[#0B131E] rounded-2xl border border-[#E2E8F0] dark:border-[#1E2D44] p-6">
           <Layers className="w-8 h-8 mx-auto text-[#CBD5E1]" />
-          <p className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">No precedent citation links recorded for this judgment yet.</p>
-          <p className="text-[11px] text-[#94A3B8] dark:text-[#475569]">Citations and treatment badges will automatically populate upon judicial annotation.</p>
+          <p className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">{identityVerified === false ? "Citation links are unavailable while judgment identity is unconfirmed." : "No links found in the current citation index."}</p>
         </div>
       ) : activeTab === "graph" ? (
         /* Visual Interactive Graph */
@@ -814,20 +815,20 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
                     )}
                   </button>
 
-                  {/* Court PDF Download for Selected Precedent Node */}
+                  {/* Judgment PDF Download for Selected Precedent Node */}
                   <button
                     type="button"
                     onClick={() => handleDownloadNodePdf(selectedNode)}
                     disabled={downloadingNodeId === String(selectedNode.id)}
                     className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 hover:bg-emerald-100 text-[#105B38] border border-emerald-200 dark:border-emerald-500/20 shadow-xs transition-all disabled:opacity-50 cursor-pointer"
-                    title="Download Court PDF for this precedent authority"
+                    title="Download Judgment PDF for this precedent authority"
                   >
                     {downloadingNodeId === String(selectedNode.id) ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
                       <Download className="w-3.5 h-3.5" />
                     )}
-                    <span>Court PDF</span>
+                    <span>Judgment PDF</span>
                   </button>
 
                   {/* Open Judgment in Reader */}

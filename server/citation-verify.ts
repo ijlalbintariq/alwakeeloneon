@@ -1,3 +1,4 @@
+import { assessJudgmentIdentity as assessDocketIdentity, readJudgmentHeader as readArchiveHeader, courtIdentity as archiveCourtIdentity } from "./archive-citation-core";
 /**
  * Citation verification, shared by the MCP protocol tools (server/mcp-server.ts)
  * and the REST endpoints under /api/mcp/* (server/routes.ts).
@@ -276,7 +277,7 @@ export function parseCitation(raw: string, knownJournals: Set<string>): { year: 
   }
 
   const yearIdx = tokens.findIndex((t) => /^(?:1[89]|20)\d{2}$/.test(t));
-  if (yearIdx === -1) return null;
+  if (yearIdx === -1 || Number(tokens[yearIdx]) > new Date().getUTCFullYear()) return null;
 
   const journalIdx = tokens.findIndex((t) => knownJournals.has(t));
   if (journalIdx === -1) return null;
@@ -347,7 +348,7 @@ function reportedCitationHeader(header: string): string | undefined {
   if (!match) return undefined;
   const lines = header.slice(match.index + match[0].length).split(/\r?\n/);
   const parts: string[] = [];
-  const citationWords = new Set([...IDENTITY_JOURNALS, ..."SC SUPREME COURT FEDERAL SHARIAT LAHORE LAH KARACHI KAR SINDH PESHAWAR PESH BALOCHISTAN ISLAMABAD QUETTA MULTAN RAWALPINDI BAHAWALPUR ABBOTTABAD HYDERABAD SUKKUR TRIB TRIBUNAL CS CST CR C CIVIL CRIMINAL CASES CL LABOUR SERVICE NOTES NOTE".split(" ")]);
+  const citationWords = new Set([...IDENTITY_JOURNALS, ..."SC SUPREME COURT FEDERAL SHARIAT LAHORE LAH KARACHI KAR SINDH PESHAWAR PESH BALOCHISTAN ISLAMABAD QUETTA MULTAN RAWALPINDI BAHAWALPUR ABBOTTABAD HYDERABAD SUKKUR TRIB TRIBUNAL CS CST CR CRL CRC CRIM C CIV CIVIL CRIMINAL CASES CL LABOUR SERVICE NOTES NOTE".split(" ")]);
   for (const line of lines.slice(0, 20)) {
     const field = line.split(/\s*\b(?:Result|Case\s+No\.?|Date\s+of\s+Judgment|Court\s+Name|Title)\s*:/i)[0].trim();
     if (!parts.length && !line.trim()) continue;
@@ -356,7 +357,10 @@ function reportedCitationHeader(header: string): string | undefined {
     const words = field.replace(/\./g, "").toUpperCase().match(/[A-Z]+/g) || [];
     if (parts.length && (!/\d/.test(field) || words.some(word => !citationWords.has(word) && word.length !== 1))) break;
     // A complete citation on a new line starts another parallel citation.
-    const separator = parts.length && parseCitation(field, IDENTITY_JOURNALS)
+    const previousReport = splitCitations(parts.join(" ")).at(-1);
+    const nextReport = splitCitations(field)[0];
+    const separator = previousReport && nextReport && parseCitation(previousReport, IDENTITY_JOURNALS)
+      && isReportedCitation(nextReport)
       && !/(?:[,;&]|\band)\s*$/i.test(parts.at(-1)!) ? "," : "";
     if (separator) parts[parts.length - 1] += separator;
     parts.push(field);
@@ -383,7 +387,7 @@ export function courtIdentity(value: string): string | null {
     const seat = /federal|punjab|sindh|balochistan|khyber pakhtunkhwa/.exec(court)?.[0] || "unspecified";
     return `${kind}-${/tribunal/.test(court) ? "tribunal" : "court"}:${seat}`;
   }
-  return null;
+  return archiveCourtIdentity(value);
 }
 
 /** Preserve the court qualifier that year/journal/page parsing deliberately omits. */
@@ -490,18 +494,11 @@ export function readJudgmentHeader(text: string): { title?: string; reported?: s
     .replace(/^[ \t]*#{1,6}[ \t]+/gm, "").replace(/\*\*/g, "");
   let title = header.match(/(?:^|\n)\s*Title\s*:\s*([\s\S]*?)(?=\s*(?:Case\s+No\.?|Date\s+of\s+Judgment|Reported\s+As|Result)\s*:)/i)?.[1]
     ?.replace(/\bJUDGMENT\b[\s\S]*$/i, "").trim();
-  // Printed reporter pages often use a standalone Versus instead of labelled metadata.
-  if (!title) {
-    const opening = header.slice(0, 3500);
-    const versus = /\n\s*Versus\s*\n/i.exec(opening);
-    if (versus) {
-      const petitioner = opening.slice(0, versus.index).trim().split(/\n\s*\n/).at(-1)
-        ?.replace(/^Before[\s\S]*?\bMembers?\b\s*/i, "").trim();
-      const respondent = opening.slice(versus.index + versus[0].length).trim().split(/\n\s*\n/)[0];
-      if (petitioner && respondent) title = `${petitioner} vs ${respondent}`;
-    }
-  }
-  let reported = reportedCitationHeader(header)
+  // The import verifier already recognizes wrapped party names and reporter captions.
+  const printed = title ? undefined : readArchiveHeader(header);
+  title ||= printed?.title;
+
+  let reported = reportedCitationHeader(header) || printed?.reported
     || header.split(/\r?\n/).slice(0, 10).find((line) => line.trim().length <= 100
       && /^(?:(?:19|20)\d{2}\s+|[A-Z. ]+\s+(?:19|20)\d{2}\b)/i.test(line.trim())
       && parseCitation(line, IDENTITY_JOURNALS));
@@ -518,11 +515,19 @@ export function readJudgmentHeader(text: string): { title?: string; reported?: s
   }
   const court = header.match(/(?:^|\n)\s*(?:Court Name|COURT)\s*:\s*([^\r\n]+)/i)?.[1]
     || header.slice(0, 3500).match(/(?:^|\n)\s*\[([^\]\r\n]*(?:Court|Tribunal)[^\]\r\n]*)\]/i)?.[1];
-  return { title, reported, court: court?.trim() };
+  return { title, reported: reported || printed?.reported, court: court?.trim() || printed?.court };
 }
 
 /** Check internal consistency only; source authenticity still requires independent verification. */
 export function assessJudgmentIdentity(record: JudgmentIdentity): JudgmentIntegrity {
+  const legacy = assessLegacyJudgmentIdentity(record);
+  if (legacy.textIntegrity === "own" || legacy.identityConflict || record.textStatus !== "own") return legacy;
+  const independent = assessDocketIdentity(record);
+  return independent.textIntegrity === "own" && independent.courtVerified && independent.reportedCitationVerified
+    && !independent.identityConflict ? { textIntegrity: "own" } : legacy;
+}
+
+function assessLegacyJudgmentIdentity(record: JudgmentIdentity): JudgmentIntegrity {
   const body = String(record.opening || "").trim();
   if (record.textStatus === "mislabeled") return {
     textIntegrity: "mislabeled", belongsTo: String(record.textTrueCitation || "").trim() || undefined,
@@ -552,6 +557,11 @@ export function assessJudgmentIdentity(record: JudgmentIdentity): JudgmentIntegr
 
   const expected = parseCitation(String(record.citation || ""), IDENTITY_JOURNALS);
   const declaredParts = splitCitations(String(record.citation || ""));
+  if (declaredParts.length > 1 && declaredParts.some(part =>
+    Number(part.match(/\b(?:18|19|20)\d{2}\b/)?.[0] || 0) > new Date().getUTCFullYear())) return {
+    textIntegrity: "unknown", identityConflict: true,
+    textWarning: "One of the stored report citations uses a future publication year.",
+  };
   if (declaredParts.some(part => isReportedCitation(part) && citationSection(part) === null)) return {
     textIntegrity: "unknown", textWarning: "A publisher qualifier in this citation is not supported; case identity remains unverified.",
   };
@@ -583,6 +593,15 @@ export function assessJudgmentIdentity(record: JudgmentIdentity): JudgmentIntegr
   return { textIntegrity: "own" };
 }
 
+function citationsFromOwnHeader(record: JudgmentIdentity): string[] {
+  return [...new Set(splitCitations(readJudgmentHeader(record.opening || "").reported || "")
+    .filter(part => citationCanLinkDirectly(part) && citationMatchesCourt(part, record.court)))];
+}
+
+export function verifiedReportedCitations(record: JudgmentIdentity): string[] {
+  return assessJudgmentIdentity(record).textIntegrity === "own" ? citationsFromOwnHeader(record) : [];
+}
+
 /**
  * Resolve a citation string to a real `judgments` row.
  * Resolve reported citations across court sections; ambiguous matches stay
@@ -591,9 +610,21 @@ export function assessJudgmentIdentity(record: JudgmentIdentity): JudgmentIntegr
  */
 export async function resolveJudgment<T extends Record<string, any>>(raw: string, selection: T): Promise<any | undefined> {
   if (!db?.select) return undefined;
+  const requestedReports = splitCitations(raw);
+  if (requestedReports.length > 1) {
+    if (requestedReports.length > 12) return undefined;
+    let result: any;
+    for (const report of requestedReports) {
+      const match = await resolveJudgment(report, { ...selection, __reportOwner: judgments.id });
+      if (!match || (result && result.__reportOwner !== match.__reportOwner)) return undefined;
+      result = match;
+    }
+    const { __reportOwner, ...selected } = result;
+    return selected;
+  }
   const codes = await getJournalCodes();
   const known = new Set(codes.keys());
-  const lookupSelection = { ...selection, __lookupCourt: judgments.courtNameSnapshot, __lookupCitation: judgments.citationString,
+  const lookupSelection = { ...selection, __lookupId: judgments.id, __lookupCourt: judgments.courtNameSnapshot, __lookupCitation: judgments.citationString,
     __lookupTitle: judgments.title, __lookupStatus: judgments.textStatus,
     __lookupOpening: citationSection(raw) ? sql<string>`left(${judgments.fullText},16000)` : sql<string>`NULL::text` };
   const accept = (row: any, requested: string, exact = false) => {
@@ -601,7 +632,7 @@ export async function resolveJudgment<T extends Record<string, any>>(raw: string
     if (exact ? String(row.__lookupCitation || "").trim() !== requested.trim()
       : !citationIdentifiesJudgment(requested, { citation: row.__lookupCitation, court: row.__lookupCourt,
         title: row.__lookupTitle, textStatus: row.__lookupStatus, opening: row.__lookupOpening })) return undefined;
-    const { __lookupCourt, __lookupCitation, __lookupTitle, __lookupStatus, __lookupOpening, ...selected } = row;
+    const { __lookupId, __lookupCourt, __lookupCitation, __lookupTitle, __lookupStatus, __lookupOpening, ...selected } = row;
     return selected;
   };
   const unique = (rows: any[], requested: string, exact = false) => {
@@ -626,24 +657,38 @@ export async function resolveJudgment<T extends Record<string, any>>(raw: string
     const parsed = parseCitation(part, known);
     if (parsed) {
       const journalId = codes.get(parsed.journal);
-      if (journalId !== undefined) {
-        const hits = await db.select(lookupSelection)
-          .from(judgments)
-          .where(and(
-            active(),
-            eq(judgments.year, parsed.year),
-            eq(judgments.journalId, journalId),
-            eq(judgments.page, parsed.page),
-          ))
-          .limit(64);
-        const accepted = unique(hits, part);
-        if (accepted) return accepted;
+      const primary = journalId === undefined ? [] : await db.select(lookupSelection)
+        .from(judgments).where(and(active(), eq(judgments.year, parsed.year),
+          eq(judgments.journalId, journalId), eq(judgments.page, parsed.page))).limit(64);
+      if (!citationCanLinkDirectly(part)) return unique(primary, part);
+
+      // Search the judgment's own report heading. A reference elsewhere in
+      // the body can be a candidate text match, but it cannot establish identity.
+      const compact = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const key = compact(part);
+      const candidates = key ? await db.select({
+        ...lookupSelection,
+        __lookupOpening: sql<string>`left(${judgments.fullText},16000)`,
+      }).from(judgments).where(and(
+        sql`${judgments.isActive} AND ${judgments.textStatus} = 'own' AND ${judgments.canonicalJudgmentId} IS NULL`,
+        sql`regexp_replace(upper(left(substring(left(${judgments.fullText}, 16000) from '(?i)reported[[:space:]]+as[[:space:]]*:.*'), 1024)), '[^A-Z0-9]', '', 'g') LIKE ${"%" + key + "%"}`,
+      )).limit(64) : [];
+      if (primary.length >= 64 || candidates.length >= 64) return undefined;
+      const matches = new Map<string, any>();
+      for (const row of primary) {
+        if (accept(row, part)) matches.set(row.__lookupId, row);
       }
-      // The parser already produced year/journal/page. The string fallback
-      // below exists only for shapes the parser rejects, and it is an
-      // unindexed scan of all 234,837 rows (~176 ms each). Running it after a
-      // clean parse just burns a scan to reach the same answer, and
-      // legal_research does this once per citation in a RAG context.
+      for (const row of candidates) {
+        const reports = verifiedReportedCitations({ citation: row.__lookupCitation, title: row.__lookupTitle,
+          court: row.__lookupCourt, textStatus: row.__lookupStatus, opening: row.__lookupOpening });
+        if (reports.some(report => compact(report) === key)) matches.set(row.__lookupId, row);
+      }
+      if (matches.size === 1) {
+        const { __lookupId, __lookupCourt, __lookupCitation, __lookupTitle, __lookupStatus, __lookupOpening, ...selected } =
+          matches.values().next().value;
+        return selected;
+      }
+      if (matches.size > 1) return undefined;
       continue;
     }
     for (const variant of normalizeCitation(part)) {
@@ -692,14 +737,14 @@ export function judgmentPdfUrl(value: unknown): string | null {
 /** Availability is separate from verification: plain text and PDF records remain readable. */
 export function prepareJudgmentDetail<T extends {
   id: string; citation: string; title: string; court: string; fullText: string; pdfUrl?: string | null;
-}>(detail: T, stored: { opening?: string | null; textStatus?: string | null; textTrueCitation?: string | null } | undefined): T & JudgmentIntegrity & { contentFormat: string } {
+}>(detail: T, stored: { opening?: string | null; textStatus?: string | null; textTrueCitation?: string | null } | undefined): T & JudgmentIntegrity & { contentFormat: string; reportedCitations?: string[] } {
   const identity = { citation: detail.citation, title: detail.title, court: detail.court, ...stored };
   const check: JudgmentIntegrity = stored ? assessJudgmentIdentity(identity) : { textIntegrity: "unknown", textWarning: "Judgment identity could not be checked." };
   if (check.identityConflict || !stored) return {
     ...detail, title: "Judgment identity unverified", court: "", petitioner: null, respondent: null,
     decisionDate: null, headnotes: null, fullText: "", formattedText: null, pdfUrl: null,
     citations: { made: [], received: [] }, ...check, contentFormat: "unavailable",
-  } as T & JudgmentIntegrity & { contentFormat: string };
+  } as T & JudgmentIntegrity & { contentFormat: string; reportedCitations?: string[] };
   // A matching header cannot validate altered holdings in a cached formatted body.
   const renderedCheck = assessJudgmentIdentity({ ...identity, opening: detail.fullText });
   const words = (text: string) => String(text || "").replace(/\s+/g, " ").trim();
@@ -715,11 +760,12 @@ export function prepareJudgmentDetail<T extends {
     fullText: hasText ? fullText : "", pdfUrl, headnotes: null,
     formattedText: hasText && (detail as any).formattedText === fullText ? fullText : null,
     citations: check.textIntegrity === "own" ? (detail as any).citations : { made: [], received: [] },
+    reportedCitations: check.textIntegrity === "own" ? citationsFromOwnHeader(identity) : undefined,
     contentFormat: hasText ? (pdfUrl ? "text_and_pdf" : "text") : (pdfUrl ? "pdf" : "unavailable"),
     textWarning: check.textIntegrity === "own" ? undefined : pdfUrl && !hasText
       ? "PDF available. Searchable text and case identity have not been verified. Open the PDF to read this record."
       : check.textWarning,
-  } as T & JudgmentIntegrity & { contentFormat: string };
+  } as T & JudgmentIntegrity & { contentFormat: string; reportedCitations?: string[] };
 }
 
 /** Validate stored identity while preserving available text and PDF sources. */
