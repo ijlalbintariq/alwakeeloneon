@@ -4,25 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <script>
-      // Apply theme BEFORE React mounts to prevent a flash of light-theme on
-      // first paint. Default is dark (the golden brand theme); switch to
-      // light only when the user previously toggled or the OS prefers light
-      // and they chose "system".
       (function () {
         try {
-          var v = localStorage.getItem("alwakeelo-theme-v1");
-          var isLight = v === "light" || (v === "system" && window.matchMedia &&
+          var theme = localStorage.getItem("alwakeelo-theme-v1");
+          var isLight = theme === "light" || (theme === "system" && window.matchMedia &&
             !window.matchMedia("(prefers-color-scheme: dark)").matches);
-          if (isLight) {
-            document.documentElement.classList.add("light");
-            document.documentElement.classList.remove("dark");
-          }\n              .splash-title {\n                color: #0f172a !important;\n              }\n              .splash-tagline {\n                color: #64748b !important;\n              }\n              .splash-secure {\n                color: #94a3b8 !important;\n              }\n              .splash-dot {\n                background: #d97706 !important;\n              }\n            ";
-            document.head.appendChild(style);
-          }
-          // else: leave class="dark" (golden theme) applied
-        } catch (_) {
-          /* localStorage blocked — keep default dark theme */
-        }
+          document.documentElement.classList.toggle("light", Boolean(isLight));
+          document.documentElement.classList.toggle("dark", !isLight);
+        } catch (_) { /* Keep the default theme when storage is unavailable. */ }
       })();
     </script>
     <title>Alwakeelo AI - Your Digital Lawyer | AI Legal Assistant</title>
