@@ -105,6 +105,12 @@ export function linkifyCitationsInHtml(escapedText: string, citationMap?: Map<st
   });
 }
 
+// Non-JavaScript visitors retain the fallback without flashing a second page
+// before React starts. Public judgment readers remain visible immediately.
+export function appShellFallback(block: string, preserveReader = false): string {
+  return preserveReader ? block : `<noscript data-app-fallback>${block}</noscript>`;
+}
+
 const HTML_CACHE_HEADER = "public, max-age=0, must-revalidate, s-maxage=300";
 
 export function serveStatic(app: Express) {
@@ -915,7 +921,7 @@ export function serveStatic(app: Express) {
     // Inject pre-rendered body block so crawlers can index real text
     // without needing JavaScript to render the React SPA.
     if (preRenderBlock) {
-      html = html.replace("</body>", `${preRenderBlock}\n</body>`);
+      html = html.replace("</body>", `${appShellFallback(preRenderBlock, Boolean(judgmentMatch))}\n</body>`);
     }
 
     // Return 404 for judgment pages that don't exist — prevents Google's

@@ -1,0 +1,34 @@
+http:
+  routers:
+    aw-production-http:
+      entryPoints: [http]
+      rule: "Host(`alwakeelo.com`) || Host(`www.alwakeelo.com`)"
+      middlewares: [aw-production-https]
+      service: aw-production-app
+    aw-production-https:
+      entryPoints: [https]
+      rule: "Host(`alwakeelo.com`) || Host(`www.alwakeelo.com`)"
+      middlewares: [aw-production-canonical, aw-production-compress]
+      service: aw-production-app
+      tls:
+        certResolver: letsencrypt
+  middlewares:
+    aw-production-compress:
+      compress:
+        excludedContentTypes: [text/event-stream]
+        minResponseBodyBytes: 1024
+    aw-production-https:
+      redirectScheme:
+        scheme: https
+        permanent: true
+    aw-production-canonical:
+      redirectRegex:
+        regex: '^https://alwakeelo\.com/(.*)'
+        replacement: 'https://www.alwakeelo.com/${1}'
+        permanent: true
+  services:
+    aw-production-app:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: 'http://web-scfdaa58imlxgnhubnkxfier:5000'

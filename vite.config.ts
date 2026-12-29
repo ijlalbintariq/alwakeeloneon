@@ -36,7 +36,7 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes("node_modules")) return;
           if (id.includes("@tanstack")) return "vendor-query";
-          if (id.includes("react") || id.includes("scheduler")) return "vendor-react";
+          if (/\/node_modules\/(?:react|react-dom|scheduler)(?:\/|$)/.test(id)) return "vendor-react";
           if (id.includes("lucide-react")) return "vendor-icons";
           if (id.includes("@radix-ui")) return "vendor-radix";
           return;
