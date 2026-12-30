@@ -13,5 +13,6 @@ COPY shared/ shared/
 COPY client/ client/
 COPY migrations/ migrations/
 COPY script/build-vps-server.ts script/
+COPY script/vps/refine-legacy-urls.ts script/vps/
 RUN NODE_OPTIONS=--max-old-space-size=2048 ./node_modules/.bin/vite build \
  && ./node_modules/.bin/tsx script/build-vps-server.ts

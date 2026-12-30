@@ -8,7 +8,7 @@ import { google } from "googleapis";
  * application continues running without failures.
  */
 export async function triggerGoogleIndexing(judgmentId: string, type: "URL_UPDATED" | "URL_DELETED" = "URL_UPDATED"): Promise<void> {
-  const targetUrl = `https://www.alwakeelo.com/judgment/${judgmentId}`;
+  const targetUrl = `https://www.alwakeelo.com/judgment/current/${judgmentId}`;
   
   let credentials: any = null;
   if (process.env.GOOGLE_INDEXING_CREDENTIALS) {

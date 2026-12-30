@@ -1283,7 +1283,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
   // Helper function to open judgment directly if found, else fallback to search
   const openJudgment = async (citation: string, id?: string) => {
     if (id) {
-      window.open(`/judgment/${id}`, '_blank');
+      window.open(`/judgment/current/${id}`, '_blank');
       return;
     }
     try {
@@ -1291,7 +1291,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
       const data = await res.json();
       if (data.found && data.id) {
         // Open judgment directly
-        window.open(`/judgment/${data.id}`, '_blank');
+        window.open(`/judgment/current/${data.id}`, '_blank');
       } else {
         // Fallback to search if not found
         window.open(`/judgments?q=${encodeURIComponent(citation)}`, '_blank');
@@ -1332,7 +1332,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
             .slice(0, compact ? 3 : 4).map((j, idx) => {
               const jid = verifiedJudgmentIds.get(j.citation)!;
               return (
-                <button key={`${j.citation}-${idx}`} className="p-3 rounded-xl bg-card/50 border border-border hover:border-primary/30 transition-all cursor-pointer text-left w-full" onClick={() => window.open(`/judgment/${jid}`, '_blank')} onKeyDown={(e) => e.key === 'Enter' && window.open(`/judgment/${jid}`, '_blank')}>
+                <button key={`${j.citation}-${idx}`} className="p-3 rounded-xl bg-card/50 border border-border hover:border-primary/30 transition-all cursor-pointer text-left w-full" onClick={() => window.open(`/judgment/current/${jid}`, '_blank')} onKeyDown={(e) => e.key === 'Enter' && window.open(`/judgment/current/${jid}`, '_blank')}>
                   <div className="flex justify-between items-start mb-2 gap-2">
                     <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded truncate">{j.citation}</span>
                   </div>
@@ -1346,7 +1346,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
             .slice(0, compact ? 2 : 3).map((c, idx) => {
               const jid = verifiedJudgmentIds.get(c.citation)!;
               return (
-                <button key={`inline-citation-${idx}`} className="p-3 rounded-xl bg-primary/5 border border-primary/20 hover:border-primary/50 transition-all cursor-pointer text-left w-full" onClick={() => window.open(`/judgment/${jid}`, '_blank')} onKeyDown={(e) => e.key === 'Enter' && window.open(`/judgment/${jid}`, '_blank')}>
+                <button key={`inline-citation-${idx}`} className="p-3 rounded-xl bg-primary/5 border border-primary/20 hover:border-primary/50 transition-all cursor-pointer text-left w-full" onClick={() => window.open(`/judgment/current/${jid}`, '_blank')} onKeyDown={(e) => e.key === 'Enter' && window.open(`/judgment/current/${jid}`, '_blank')}>
                   <div className="flex justify-between items-start mb-2 gap-2">
                     <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded truncate">{c.citation}</span>
                   </div>

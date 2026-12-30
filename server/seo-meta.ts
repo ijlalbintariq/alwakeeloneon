@@ -386,9 +386,9 @@ function escapeHtmlText(value: string): string {
 export function buildCanonicalUrl(pathname: string): string {
   const normalized = canonicalPublicPath(pathname === "/" ? "/" : pathname.replace(/\/+$/, ""));
   // Standardize any judgment permalink route to https://www.alwakeelo.com/judgment/:uuid
-  const judgmentUuidMatch = normalized.match(/^(?:\/preview\/(?:public\/judgments|p)|\/judgments?)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
+  const judgmentUuidMatch = normalized.match(/^(?:\/preview\/(?:public\/judgments|p)|\/judgments?)(?:\/current)?\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
   if (judgmentUuidMatch) {
-    return `${SITE_ORIGIN}/judgment/${judgmentUuidMatch[1]}`;
+    return `${SITE_ORIGIN}/judgment/current/${judgmentUuidMatch[1]}`;
   }
   return `${SITE_ORIGIN}${normalized || "/"}`;
 }

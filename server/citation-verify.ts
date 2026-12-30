@@ -203,11 +203,11 @@ export function getCanonicalPublicSiteUrl(): string {
 }
 
 export function judgmentSourceUrl(judgmentId: string): string {
-  return `${getCanonicalPublicSiteUrl()}/judgment/${judgmentId}`;
+  return `${getCanonicalPublicSiteUrl()}/judgment/current/${judgmentId}`;
 }
 
 export function judgmentGeneratedPdfUrl(judgmentId: string): string {
-  return `${getCanonicalPublicSiteUrl()}/api/public/judgments/${judgmentId}/pdf`;
+  return `${getCanonicalPublicSiteUrl()}/api/public/judgments/${judgmentId}/pdf?current=1`;
 }
 
 /** "PLC(CS)N" -> "PLCCSN". Same shape parseCitation produces. */
@@ -780,10 +780,23 @@ export async function assessJudgmentText(
 
 export function judgmentPdfUrl(value: unknown): string | null {
   const raw = String(value || "").trim();
-  if (raw.startsWith("/") && !raw.startsWith("//") && !/[\\\r\n]/.test(raw)) return raw;
+  if (raw.startsWith("/") && !raw.startsWith("//") && !/[\\\r\n]/.test(raw)) {
+    if (/^\/api\/(?:public\/)?judgments\/[a-f0-9-]+\/pdf(?:\?|$)/i.test(raw)) {
+      const url = new URL(raw, getCanonicalPublicSiteUrl());
+      url.searchParams.set("current", "1");
+      return url.pathname + url.search;
+    }
+    return raw;
+  }
   try {
     const url = new URL(raw);
-    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) return null;
+    if (["www.alwakeelo.com", "alwakeelo.com"].includes(url.hostname) && /^\/api\/(?:public\/)?judgments\/[a-f0-9-]+\/pdf$/i.test(url.pathname)) {
+      url.hostname="www.alwakeelo.com";
+      url.protocol="https:";
+      url.searchParams.set("current","1");
+    }
+    return url.href;
   } catch { return null; }
 }
 

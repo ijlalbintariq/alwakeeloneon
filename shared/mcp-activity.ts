@@ -11,11 +11,12 @@ export interface ParsedActivityQuery {
   isMcp: boolean;
   mcpKind?: McpActivityKind;
   judgmentId?: string;
+  currentJudgment?: boolean;
   displayQuery: string;
 }
 
 const MCP_QUERY_PREFIX_RE =
-  /^\[MCP:(case-law|judgment|statute|research)(?::([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?\]\s*(.*)$/i;
+  /^\[MCP:(case-law|judgment|statute|research)(?::([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(:current)?)?\]\s*(.*)$/i;
 
 export function formatMcpActivityQuery(
   kind: McpActivityKind,
@@ -27,7 +28,7 @@ export function formatMcpActivityQuery(
     ? judgmentId
     : undefined;
   const tag = validUuid && kind === "judgment"
-    ? `[MCP:judgment:${validUuid}]`
+    ? `[MCP:judgment:${validUuid}:current]`
     : `[MCP:${kind}]`;
   return clean ? `${tag} ${clean}` : tag;
 }
@@ -42,7 +43,8 @@ export function parseActivityQuery(rawQuery: string | null | undefined): ParsedA
     isMcp: true,
     mcpKind: match[1].toLowerCase() as McpActivityKind,
     judgmentId: match[2] || undefined,
-    displayQuery: (match[3] || "").trim() || "MCP Legal Lookup",
+    currentJudgment: Boolean(match[3]),
+    displayQuery: (match[4] || "").trim() || "MCP Legal Lookup",
   };
 }
 
@@ -59,7 +61,7 @@ export function getActivitySubtitle(parsed: ParsedActivityQuery, dbType: string)
 
 export function getActivityHref(parsed: ParsedActivityQuery, dbType: string): string {
   if (parsed.judgmentId) {
-    return `/judgment/${encodeURIComponent(parsed.judgmentId)}`;
+    return `/judgment/${parsed.currentJudgment ? "current/" : ""}${encodeURIComponent(parsed.judgmentId)}`;
   }
   if (dbType === "statute" || parsed.mcpKind === "statute") {
     return `/preview/statutes?q=${encodeURIComponent(parsed.displayQuery)}`;

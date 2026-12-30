@@ -11,7 +11,7 @@ import { buildMcpDisplayQuery, recordMcpActivity } from "../../server/mcp-activi
 test("shared MCP activity formatter and parser preserve clean display text and judgment UUID links", () => {
   const uuid = "191a4499-1ed9-43e2-91e7-bc813bb6e1f0";
   const encoded = formatMcpActivityQuery("judgment", "2021 SCMR 760 — Deputy Director Food vs Muhammad", uuid);
-  assert.equal(encoded, `[MCP:judgment:${uuid}] 2021 SCMR 760 — Deputy Director Food vs Muhammad`);
+  assert.equal(encoded, `[MCP:judgment:${uuid}:current] 2021 SCMR 760 — Deputy Director Food vs Muhammad`);
 
   const parsed = parseActivityQuery(encoded);
   assert.equal(parsed.isMcp, true);
@@ -19,7 +19,9 @@ test("shared MCP activity formatter and parser preserve clean display text and j
   assert.equal(parsed.judgmentId, uuid);
   assert.equal(parsed.displayQuery, "2021 SCMR 760 — Deputy Director Food vs Muhammad");
   assert.equal(getActivitySubtitle(parsed, "judgment"), "MCP Case Law");
-  assert.equal(getActivityHref(parsed, "judgment"), `/judgment/${uuid}`);
+  assert.equal(getActivityHref(parsed, "judgment"), `/judgment/current/${uuid}`);
+  const historical = parseActivityQuery(`[MCP:judgment:${uuid}] Old citation`);
+  assert.equal(getActivityHref(historical, "judgment"), `/judgment/${uuid}`);
 
   const statuteParsed = parseActivityQuery(formatMcpActivityQuery("statute", "Section 302 PPC"));
   assert.equal(getActivitySubtitle(statuteParsed, "statute"), "MCP Statute");

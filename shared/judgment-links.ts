@@ -47,6 +47,6 @@ export function judgmentCitationHref(citation: string, citationMap?: Map<string,
   const clean = citation.trim().replace(/\s+/g, " ");
   const id = citationMap?.get(normalizeCitationToken(clean));
   return id && UUID.test(id)
-    ? `/judgment/${id}`
+    ? `/judgment/current/${id}`
     : `/citation-search?q=${encodeURIComponent(clean)}`;
 }

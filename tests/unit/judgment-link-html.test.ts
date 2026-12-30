@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { publicJudgmentSeo, judgmentDecisionDate, JudgmentCitationSummary } from "../../shared/judgment-public-seo";
-import { serializeJsonLd } from "../../server/static";
+import { countWords } from "../../server/text-memory";
+import { appShellFallback, serializeJsonLd } from "../../server/static";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -38,15 +39,16 @@ function harness(initial: any, verifiedOwners = new Set<string>()) {
       return chain;
     } },
     judgments, courtsRef, sql, eq: () => "", prepareJudgmentDetail, linkifyCitationsInHtml,
-    publicJudgmentSeo, judgmentDecisionDate, JudgmentCitationSummary, serializeJsonLd, createElement, renderToStaticMarkup,
+    publicJudgmentSeo, judgmentDecisionDate, JudgmentCitationSummary, serializeJsonLd, countWords, createElement, renderToStaticMarkup,
     getIndexableJudgmentIds: async () => verifiedOwners,
+    lookupLegacyJudgmentUrl: async () => null, canonicalPointerSharesSource: async () => true,
     seoActiveQueries: 0, SEO_MAX_CONCURRENT: 50, SEO_QUERY_TIMEOUT_MS: 8000, setTimeout: () => 0, clearTimeout() {},
   });
   const send = compile("sendIndexWithSeo", {
-    getJudgmentSeoData: get, resolveJudgment: async (raw: string) => citationMatchesCourt(raw, row.courtNameSnapshot) ? { id } : undefined,
+    getJudgmentSeoData: (id: string) => get(id, true), resolveJudgment: async (raw: string) => citationMatchesCourt(raw, row.courtNameSnapshot) ? { id } : undefined,
     judgments: {}, STATIC_PRERENDER: {}, BLOG_ARTICLES: [],
     indexHtmlTemplate: '<html><head><title>Default</title><meta name="robots" content="index, follow" /></head><body><div id="root"></div></body></html>',
-    injectSeoMeta, HTML_CACHE_HEADER: "public, s-maxage=300",
+    appShellFallback, injectSeoMeta, HTML_CACHE_HEADER: "public, s-maxage=300",
     canonicalPublicPath, console: { error() {} },
   });
   const page = async (url: string) => {
@@ -54,7 +56,7 @@ function harness(initial: any, verifiedOwners = new Set<string>()) {
     await send({ originalUrl: url, url }, res);
     return res;
   };
-  return { get, page, update: (next: any) => { row = next; } };
+  return { get: (id: string) => get(id, true), page, update: (next: any) => { row = next; } };
 }
 
 test("both judgment URL aliases publish the same guarded title and text", async () => {
@@ -68,7 +70,7 @@ test("both judgment URL aliases publish the same guarded title and text", async 
     assert.match(result.html, /href="\/judgments\/browse\?courtId=7"/);
     assert.doesNotMatch(result.html, /UNCHECKED_HEADNOTE|Core Holding:|FAQPage/);
   }
-  const canonicalize = (html: string) => html.replaceAll(`/judgments/${id}`, `/judgment/${id}`);
+  const canonicalize = (html: string) => html.replaceAll(`/judgments/${id}`, `/judgment/current/${id}`);
   assert.equal(canonicalize(singular.html), canonicalize(plural.html));
 });
 
@@ -108,11 +110,11 @@ test("citation links fail closed on court conflicts and resolve matching court a
   assert.equal((await h.page("/judgment/PLD-2022-SC-565")).statusCode, 404);
   const match = await h.page("/judgment/PLD-2022-Sindh-565");
   assert.equal(match.statusCode, 301);
-  assert.equal(match.location, `/judgment/${id}`);
+  assert.equal(match.location, `/judgment/current/${id}`);
 });
 
 test("rendered judgment HTML uses citation search for references without a confirmed target", async () => {
-  const result = await harness({ ...good, fullText: `${text}\n\nThe court considered 2024 SCMR 1085.` }).page(`/judgment/${id}`);
+  const result = await harness({ ...good, fullText: `${text}\n\nThe court considered 2024 SCMR 1085.` }).page(`/judgment/current/${id}`);
   assert.match(result.html, /href="\/citation-search\?q=2024%20SCMR%201085"/);
   assert.doesNotMatch(result.html, /href="\/judgment\/2024-SCMR-1085"/);
 });
@@ -122,7 +124,7 @@ test("proven retired UUIDs permanently redirect to the confirmed canonical owner
   const row = { ...good, isActive: false, canonicalJudgmentId: owner };
   const result = await harness(row, new Set([owner])).page(`/judgment/${id}?from=old`);
   assert.equal(result.statusCode, 301);
-  assert.equal(result.location, `/judgment/${owner}?from=old`);
+  assert.equal(result.location, `/judgment/current/${owner}?from=old`);
   assert.equal((await harness(row).page(`/judgment/${id}`)).statusCode, 404);
   assert.equal((await harness({ ...row, canonicalJudgmentId: id }).page(`/judgment/${id}`)).statusCode, 404);
 });
@@ -130,7 +132,7 @@ test("proven retired UUIDs permanently redirect to the confirmed canonical owner
 test("missing or archived records return 404; backend failures return retryable 503 without noindex", async () => {
   assert.equal((await harness(undefined).page(`/judgment/${id}`)).statusCode, 404);
   assert.equal((await harness({ ...good, isActive: false }).page(`/judgment/${id}`)).statusCode, 404);
-  const outage = await harness(new Error("database unavailable")).page(`/judgment/${id}`);
+  const outage = await harness(new Error("database unavailable")).page(`/judgment/current/${id}`);
   assert.equal(outage.statusCode, 503);
   assert.equal(outage.headers["Retry-After"], "30");
   assert.equal(outage.headers["Cache-Control"], "no-store");

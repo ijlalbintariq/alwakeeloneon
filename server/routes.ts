@@ -7,6 +7,7 @@ import { memorySafeConcurrency, readMemorySnapshot } from "./memory-guard";
 import { countWords } from "./text-memory";
 import { PAKISTANI_CONTRACT_TEMPLATES, CLAUSE_LIBRARY } from "./data/contractTemplates";
 import { resolveJudgment, assessJudgmentIdentity, protectJudgmentDetail, judgmentPdfUrl, judgmentSourceUrl, judgmentGeneratedPdfUrl, extractCitations, buildResearchCitationReport, citationMatchesCourt } from "./citation-verify";
+import { lookupLegacyJudgmentUrl, legacyJudgmentUnavailable } from "./legacy-judgment-urls";
 import { recordMcpActivity, saveMcpDraftDocument } from "./mcp-activity";
 import { generateCourtJudgmentPdfBuffer } from "./judgment-pdf";
 import { sourceFileFormat } from "../shared/source-file-format";
@@ -8387,7 +8388,7 @@ app.post("/api/admin/blogs/generate", async (req: any, res) => {
       "Coverage includes Pakistani court judgments and statutes. Identity checks do not independently authenticate court sources.",
       "",
       "## Judgment URLs",
-      "Use the exact sourceUrl returned by MCP or the public judgment API. Canonical links use /judgment/{uuid}.",
+      "Use the exact sourceUrl returned by MCP or the public judgment API. Canonical links use /judgment/current/{uuid}.",
       "Never invent UUIDs, titles or citations. Preserve the returned canonical case identity.",
       "For a known citation, look it up first with the public API. Court and publisher sections matter; ambiguous identities may be rejected.",
       "Citation slugs are supported only when lookup resolves unambiguously to an available case. Do not assume a plausible URL proves a case exists.",
@@ -8425,7 +8426,7 @@ app.post("/api/admin/blogs/generate", async (req: any, res) => {
 
       if (found) {
         const qs = req.url.includes("?") ? req.url.substring(req.url.indexOf("?")) : "";
-        return res.redirect(301, `/judgment/${found.id}${qs}`);
+        return res.redirect(301, `/judgment/current/${found.id}${qs}`);
       }
     } catch (e) {
       console.error("[Citation Redirect] Lookup error:", e);
@@ -8550,7 +8551,7 @@ app.post("/api/admin/blogs/generate", async (req: any, res) => {
       ];
       const blogUrls = BLOG_ARTICLES.map((a: any) => `https://${INDEXNOW_HOST}/blog/${a.slug}`);
       const priorityJudgments: Array<{ id: string }> = require("../shared/priority-judgments.json");
-      const priorityJudgmentUrls = priorityJudgments.map((j) => `https://${INDEXNOW_HOST}/judgment/${j.id}`);
+      const priorityJudgmentUrls = priorityJudgments.map((j) => `https://${INDEXNOW_HOST}/judgment/current/${j.id}`);
       const allUrls = [...staticUrls, ...blogUrls, ...priorityJudgmentUrls];
 
       const result = await submitToIndexNow(allUrls);
@@ -13052,6 +13053,15 @@ Return ONLY the JSON object, no markdown fences or extra text.`;
       const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
       let targetId = id;
 
+      if (isUUID && req.query.current !== "1") {
+        const legacy = await lookupLegacyJudgmentUrl(id);
+        if (legacy?.kind === "unavailable") {
+          res.setHeader("Cache-Control", "no-store");
+          return res.status(410).json(legacyJudgmentUnavailable);
+        }
+        if (legacy?.kind === "redirect") targetId = legacy.targetId;
+      }
+
       if (isNumeric) {
         const caseLawEntry = await storage.getCaseLawById(Number(id));
         if (!caseLawEntry) return res.status(404).json({ message: "Case law entry not found" });
@@ -13163,6 +13173,15 @@ Return ONLY the JSON object, no markdown fences or extra text.`;
       const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
       let targetId = id;
 
+      if (isUUID && req.query.current !== "1") {
+        const legacy = await lookupLegacyJudgmentUrl(id);
+        if (legacy?.kind === "unavailable") {
+          res.setHeader("Cache-Control", "no-store");
+          return res.status(410).json(legacyJudgmentUnavailable);
+        }
+        if (legacy?.kind === "redirect") targetId = legacy.targetId;
+      }
+
       if (!isUUID) {
         if (/^\d+$/.test(id)) {
           const [caseLawRow] = await db.select({ citation: caseLaw.citation, title: caseLaw.title, court: caseLaw.court, summary: caseLaw.summary })
@@ -13214,7 +13233,7 @@ Return ONLY the JSON object, no markdown fences or extra text.`;
       const rawJudgment = await storage.getJudgmentDetail(targetId);
       if (!rawJudgment) return res.status(404).json({ message: "Judgment not found" });
       const judgment = await protectJudgmentDetail(rawJudgment);
-      if (judgment.pdfUrl && !/^\/api\/(?:public\/)?judgments\/[a-f0-9-]+\/pdf$/i.test(judgment.pdfUrl)) {
+      if (judgment.pdfUrl && !/^(?:https?:\/\/(?:www\.)?alwakeelo\.com)?\/api\/(?:public\/)?judgments\/[a-f0-9-]+\/pdf(?:\?[^#]*)?$/i.test(judgment.pdfUrl)) {
         return res.redirect(302, judgment.pdfUrl);
       }
       if (judgment.textIntegrity !== "own") return res.status(409).json({ message: judgment.textWarning });

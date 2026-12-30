@@ -198,6 +198,7 @@ export const AppPreviewRouter: React.FC = () => {
         <Route path="/workspace/bench-simulator" component={BenchSimulator} />
         <Route path="/preview/judgments" component={PreviewJudgments} />
         <Route path="/preview/judgments/:id" component={PreviewJudgments} />
+        <Route path="/judgment/current/:id" component={JudgmentPermalink} />
         <Route path="/judgment/:id" component={JudgmentPermalink} />
         <Route path="/preview/p/:id" component={PreviewPublicJudgment} />
         <Route path="/preview/public/judgments/:id" component={PreviewPublicJudgment} />

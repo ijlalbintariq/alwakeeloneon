@@ -84,7 +84,7 @@ function CitationCard({ item }: { item: CitationLinkItem }) {
     <div className="rounded-xl border border-border bg-card/60 p-4 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         {item.linkedJudgmentId ? (
-          <Link href={`/judgment/${item.linkedJudgmentId}`} className="font-mono text-sm text-blue-300 hover:text-blue-200 underline">
+          <Link href={`/judgment/current/${item.linkedJudgmentId}`} className="font-mono text-sm text-blue-300 hover:text-blue-200 underline">
             {item.linkedCitation || item.citationText}
           </Link>
         ) : (
@@ -250,7 +250,7 @@ export default function JudgmentDetailPage() {
     description: headTitle
       ? `Read ${headTitle}${headCitation ? `, ${headCitation}` : ""} on Al Wakeelo — Pakistan's AI legal assistant. Verified case-law text, court, and related citations.`
       : "Read the full text of this Pakistani judgment with verified citation, court, and related case-law references on Al Wakeelo.",
-    path: judgmentId ? `/judgment/${judgmentId}` : undefined,
+    path: judgmentId ? `/judgment/current/${judgmentId}` : undefined,
   });
 
   useEffect(() => {

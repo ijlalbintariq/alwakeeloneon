@@ -700,7 +700,7 @@ export default function JudgmentSearchPage() {
 
                         <div className="flex items-center gap-2 flex-wrap">
                           <a
-                            href={`/judgment/${item.id}`}
+                            href={`/judgment/current/${item.id}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="rounded-lg bg-primary/15 border border-primary/30 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/20"
@@ -796,7 +796,7 @@ export default function JudgmentSearchPage() {
                   <button
                     onClick={() => {
                       if (item.judgmentId) {
-                        window.open(`/judgment/${item.judgmentId}`, "_blank", "noopener");
+                        window.open(`/judgment/current/${item.judgmentId}`, "_blank", "noopener");
                       } else {
                         setJudgmentForView(item);
                         window.open("/judgment-view", "_blank", "noopener");

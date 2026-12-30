@@ -1,4 +1,5 @@
 import { memorySafeConcurrency } from "./memory-guard";
+import { lookupLegacyJudgmentUrl, canonicalPointerSharesSource } from "./legacy-judgment-urls";
 import { countWords, firstWords } from "./text-memory";
 import type { PublicJudgmentData } from "../shared/public-judgment-data";
 import { publicJudgmentSeo, judgmentDecisionDate, JudgmentCitationSummary } from "../shared/judgment-public-seo";
@@ -59,7 +60,7 @@ export const KNOWN_SPA_ROUTES: RegExp[] = [
   /^\/judgment-search$/,
   /^\/judgment-view$/,
   /^\/citation-search$/,
-  /^\/judgment\/[^/]+$/,
+  /^\/judgment\/(?:current\/)?[^/]+$/,
   /^\/judgments\/[^/]+$/,
   /^\/statute-search$/,
   /^\/statute-view\/[^/]+$/,
@@ -165,7 +166,7 @@ export function serveStatic(app: Express) {
   const SEO_MAX_CONCURRENT = memorySafeConcurrency(process.env.SEO_MAX_CONCURRENT, 4, 4);
   const SEO_QUERY_TIMEOUT_MS = 8_000;
 
-  async function getJudgmentSeoData(id: string): Promise<{ meta: SeoMeta; preRenderBlock: string } | { canonicalId: string } | undefined> {
+  async function getJudgmentSeoData(id: string, current = false): Promise<{ meta: SeoMeta; preRenderBlock: string } | { canonicalId: string } | { legacyUnavailable: true } | undefined> {
     // Read current identity on each request; repairs can happen outside this process.
 
     // A temporary backend failure must not turn a valid page into a noindex page.
@@ -174,6 +175,11 @@ export function serveStatic(app: Express) {
     }
 
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return undefined;
+    if (!current) {
+      const legacy = await lookupLegacyJudgmentUrl(id);
+      if (legacy?.kind === "unavailable") return { legacyUnavailable: true };
+      if (legacy) return { canonicalId: legacy.targetId };
+    }
     seoActiveQueries++;
     try {
       const queryPromise = db
@@ -209,6 +215,7 @@ export function serveStatic(app: Express) {
       if (row) {
         if (row.canonicalJudgmentId) {
           if (row.isActive !== false || row.canonicalJudgmentId === id) return undefined;
+          if (!await canonicalPointerSharesSource(id, row.canonicalJudgmentId)) return undefined;
           const owners = await getIndexableJudgmentIds([row.canonicalJudgmentId]);
           return owners.has(row.canonicalJudgmentId) ? { canonicalId: row.canonicalJudgmentId } : undefined;
         }
@@ -219,6 +226,7 @@ export function serveStatic(app: Express) {
           respondent: row.respondent, decisionDate: row.decisionDate, headnotes: row.headnotes,
         }, { opening: row.fullText, textStatus: row.textStatus, textTrueCitation: row.textTrueCitation });
         const own = safe.textIntegrity === "own";
+        if (!current && own) return { canonicalId: id };
         const cleanTitle = own ? safe.title : "Judgment identity unverified";
 
         const citation = row.citationString ? String(row.citationString).trim() : "";
@@ -300,7 +308,7 @@ export function serveStatic(app: Express) {
   <section style="margin:28px 0;padding:24px 28px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;">
     <h2 style="font-family:'Playfair Display',serif;font-size:20px;font-weight:700;color:#0f172a;border-bottom:1px solid #e2e8f0;padding-bottom:10px;margin-top:0;margin-bottom:20px;">Full Judgment Text &amp; Judicial Ruling</h2>
     ${formattedParagraphs}
-    ${isTruncated ? `<p style="font-style:italic;color:#64748b;margin-top:20px;padding-top:16px;border-top:1px dashed #cbd5e1;">Read the unabridged text and precedent citation network on <a href="https://www.alwakeelo.com/judgment/${id}" style="color:#b45309;text-decoration:none;font-weight:600;">Al Wakeelo Legal Research Platform</a>.</p>` : ''}
+    ${isTruncated ? `<p style="font-style:italic;color:#64748b;margin-top:20px;padding-top:16px;border-top:1px dashed #cbd5e1;">Read the unabridged text and precedent citation network on <a href="https://www.alwakeelo.com/judgment/current/${id}" style="color:#b45309;text-decoration:none;font-weight:600;">Al Wakeelo Legal Research Platform</a>.</p>` : ''}
   </section>
 
   <section style="margin-top:36px;padding:20px 24px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;font-size:14px;color:#334155;">
@@ -738,7 +746,7 @@ export function serveStatic(app: Express) {
           <nav><a href="/">Home</a> · <a href="/judgments">Judgment search</a> · <a href="/blog">Legal guides</a></nav>
           <h1>Browse Pakistani judgments</h1>
           <p>Page ${directory.pagination.page}. Unconfirmed case identities are omitted.</p>
-          <ul>${directory.items.map(row => `<li><a href="/judgment/${row.id}">${esc(row.citation)} — ${esc(row.title)}</a></li>`).join("")}</ul>
+          <ul>${directory.items.map(row => `<li><a href="/judgment/current/${row.id}">${esc(row.citation)} — ${esc(row.title)}</a></li>`).join("")}</ul>
           ${directory.items.length ? "" : "<p>No confirmed cases on this page. Try another page or filter.</p>"}
           <nav aria-label="Judgment pages">${directory.pagination.page > 1 ? `<a rel="prev" href="${esc(link(directory.pagination.page - 1))}">Previous page</a>` : ""}
           ${directory.pagination.hasMore ? `<a rel="next" href="${esc(link(directory.pagination.page + 1))}">Next page</a>` : ""}</nav>
@@ -752,7 +760,7 @@ export function serveStatic(app: Express) {
     }
 
     // Dynamic judgment pages — DB lookup for per-judgment SEO (supports both /judgment/:id and /judgments/:id)
-    const judgmentMatch = pathname.match(/^\/judgments?\/([^/]+)$/);
+    const judgmentMatch = pathname.match(/^\/judgments?\/(?:current\/)?([^/]+)$/);
     if (judgmentMatch && judgmentMatch[1] !== "browse") {
       const judgmentId = judgmentMatch[1];
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(judgmentId);
@@ -770,7 +778,7 @@ export function serveStatic(app: Express) {
 
           if (found) {
             const qs = raw.includes("?") ? raw.substring(raw.indexOf("?")) : "";
-            return res.redirect(301, `/judgment/${found.id}${qs}`);
+            return res.redirect(301, `/judgment/current/${found.id}${qs}`);
           }
         } catch (e) {
           console.error("[SEO] Citation slug lookup failed:", e);
@@ -783,7 +791,7 @@ export function serveStatic(app: Express) {
       } else {
         let seoData;
         try {
-          seoData = await getJudgmentSeoData(judgmentId);
+          seoData = await getJudgmentSeoData(judgmentId, pathname.startsWith("/judgment/current/"));
         } catch (error) {
           console.error("[SEO] Judgment lookup unavailable:", error);
           res.setHeader("Cache-Control", "no-store");
@@ -791,9 +799,14 @@ export function serveStatic(app: Express) {
           res.status(503).send("Judgment lookup temporarily unavailable. Please retry.");
           return;
         }
+        if (seoData && "legacyUnavailable" in seoData) {
+          res.setHeader("Cache-Control", "no-store");
+          res.setHeader("X-Robots-Tag", "noindex");
+          return void res.status(410).type("html").send('<!doctype html><title>Archived judgment unavailable | Al Wakeelo</title><main><h1>Archived judgment unavailable</h1><p>This old link could not be matched to the same verified judgment. No different case has been substituted.</p><p><a href="/judgments">Search the judgment library</a></p></main>');
+        }
         if (seoData && "canonicalId" in seoData) {
           const qs = raw.includes("?") ? raw.slice(raw.indexOf("?")) : "";
-          return void res.redirect(301, `/judgment/${seoData.canonicalId}${qs}`);
+          return void res.redirect(301, `/judgment/current/${seoData.canonicalId}${qs}`);
         }
         if (seoData) {
           customMeta = seoData.meta;
@@ -984,13 +997,6 @@ export function serveStatic(app: Express) {
       res.redirect(301, qs ? `${target}?${qs}` : target);
     });
   }
-
-  // Enforce singular /judgment/:uuid canonical route with 301 redirect from /judgments/:uuid
-  app.get(/^\/judgments\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i, (req, res) => {
-    const id = req.params[0];
-    const qs = req.originalUrl.split("?")[1];
-    return res.redirect(301, qs ? `/judgment/${id}?${qs}` : `/judgment/${id}`);
-  });
 
   // SPA shell with per-route SEO meta injection.
   app.use("/{*path}", async (req, res) => {

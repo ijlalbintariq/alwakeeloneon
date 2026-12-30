@@ -112,7 +112,8 @@ export default function PreviewPublicJudgment(props?: PreviewPublicJudgmentProps
 
     const fetchJudgment = async () => {
       try {
-        const res = await fetch(`/api/public/judgments/${encodeURIComponent(targetId)}`, { signal: controller.signal });
+        const current = window.location.pathname.startsWith("/judgment/current/");
+        const res = await fetch(`/api/public/judgments/${encodeURIComponent(targetId)}${current ? "?current=1" : ""}`, { signal: controller.signal });
         if (!res.ok) {
           if (res.status === 404 || res.status === 410) {
             if (!controller.signal.aborted) setData(null);
@@ -140,7 +141,7 @@ export default function PreviewPublicJudgment(props?: PreviewPublicJudgmentProps
   useDocumentHead({
     title: loading ? "Loading judgment | Al Wakeelo" : seo.title,
     description: seo.description,
-    path: data?.id ? `/judgment/${data.id}` : targetId ? `/judgment/${targetId}` : undefined,
+    path: data?.id ? `/judgment/current/${data.id}` : targetId ? `/judgment/current/${targetId}` : undefined,
     index: data?.textIntegrity === "own",
   });
 
@@ -333,7 +334,7 @@ export default function PreviewPublicJudgment(props?: PreviewPublicJudgmentProps
                     size="sm"
                     className="h-8 px-2 text-slate-500 hover:text-[#105B38]"
                     onClick={() => {
-                      window.open(data.pdfUrl || `/api/public/judgments/${encodeURIComponent(data.id)}/pdf`, '_blank', 'noopener,noreferrer');
+                      window.open(data.pdfUrl || `/api/public/judgments/${encodeURIComponent(data.id)}/pdf?current=1`, '_blank', 'noopener,noreferrer');
                     }}
                   >
                     <Download className="w-4 h-4 mr-1.5" /> {data.pdfUrl ? "Original PDF" : "Download text as PDF"}
@@ -459,7 +460,7 @@ export default function PreviewPublicJudgment(props?: PreviewPublicJudgmentProps
                       </p>
                       {data.textBelongsTo?.id && (
                         <Button
-                          onClick={() => setLocation(`/judgment/${data.textBelongsTo!.id}`)}
+                          onClick={() => setLocation(`/judgment/current/${data.textBelongsTo!.id}`)}
                           className="mt-3 bg-[#105B38] hover:bg-[#0D4B2E] text-white"
                           size="sm"
                         >

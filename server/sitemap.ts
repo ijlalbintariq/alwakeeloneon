@@ -1,3 +1,4 @@
+import { resolveLegacyJudgmentIds } from "./legacy-judgment-urls";
 import { judgmentMaps } from "./judgment-map-cache";
 /**
  * Dynamic sitemap for alwakeelo.com.
@@ -211,7 +212,7 @@ export async function handleSitemapJudgments(req: Request, res: Response): Promi
       const origin = siteOrigin(req);
       const confirmed = await getIndexableJudgmentIds(rows.map((row: { id: string }) => row.id));
       const blocks = rows.filter((row: { id: string }) => confirmed.has(row.id)).map((row: { id: string; updatedAt: Date | null }) =>
-        urlBlock(`${origin}/judgment/${row.id}`, isoDate(row.updatedAt), "yearly", "0.6"),
+        urlBlock(`${origin}/judgment/current/${row.id}`, isoDate(row.updatedAt), "yearly", "0.6"),
       );
       return (
         `<?xml version="1.0" encoding="UTF-8"?>\n` +
@@ -281,13 +282,13 @@ export async function handleSitemapJudgmentsTier2(req: Request, res: Response): 
 }
 
 async function listedJudgmentBlocks(ids: string[], origin: string, changefreq: string, priority: string): Promise<string[]> {
-  const confirmed = [...await getIndexableJudgmentIds(ids)];
+  const confirmed = [...await getIndexableJudgmentIds(await resolveLegacyJudgmentIds(ids))];
   const blocks: string[] = [];
   for (let offset = 0; offset < confirmed.length; offset += 250) {
     const rows = await db.select({ id: judgments.id, updatedAt: judgments.updatedAt })
       .from(judgments).where(and(indexableJudgmentCandidateFilter, inArray(judgments.id, confirmed.slice(offset, offset + 250))));
     blocks.push(...rows.map((row: { id: string; updatedAt: Date | null }) =>
-      urlBlock(`${origin}/judgment/${row.id}`, isoDate(row.updatedAt), changefreq, priority)));
+      urlBlock(`${origin}/judgment/current/${row.id}`, isoDate(row.updatedAt), changefreq, priority)));
   }
   return blocks;
 }

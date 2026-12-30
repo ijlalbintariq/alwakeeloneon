@@ -334,7 +334,7 @@ export default function JudgmentDirectoryPage() {
                 <div className="grid grid-cols-1 gap-4">
                   {listData.items.length === 0 && <p>No confirmed cases on this page. Try another page or filter.</p>}
                   {listData.items.map((item) => (
-                    <Link asChild key={item.id} href={`/judgment/${item.id}`}>
+                    <Link asChild key={item.id} href={`/judgment/current/${item.id}`}>
                       <a className="group block focus:outline-none">
                         <Card className="bg-neutral-950/40 border-neutral-800 hover:border-amber-500/30 transition-all duration-200 hover:shadow-lg hover:shadow-amber-500/5">
                           <CardHeader className="pb-2">

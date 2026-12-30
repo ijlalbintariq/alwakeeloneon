@@ -203,7 +203,7 @@ test("MCP URL helpers normalize apex alwakeelo.com to canonical www.alwakeelo.co
     assert.equal(getCanonicalPublicSiteUrl(), "https://www.alwakeelo.com");
     assert.equal(
       judgmentSourceUrl("191a4499-1ed9-43e2-91e7-bc813bb6e1f0"),
-      "https://www.alwakeelo.com/judgment/191a4499-1ed9-43e2-91e7-bc813bb6e1f0",
+      "https://www.alwakeelo.com/judgment/current/191a4499-1ed9-43e2-91e7-bc813bb6e1f0",
     );
     assert.equal(
       judgmentGeneratedPdfUrl("191a4499-1ed9-43e2-91e7-bc813bb6e1f0"),

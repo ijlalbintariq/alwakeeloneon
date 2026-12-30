@@ -619,7 +619,7 @@ function LegalEditorInner(
         if (chip) {
           const jid = chip.getAttribute("data-judgment-id");
           if (jid) {
-            window.open(`/judgment/${jid}`, "_blank");
+            window.open(`/judgment/current/${jid}`, "_blank");
           }
           return true;
         }

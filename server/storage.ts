@@ -1,4 +1,5 @@
 import { JudgmentDetailCache } from "./judgment-detail-cache";
+import { canonicalPointerSharesSource } from "./legacy-judgment-urls";
 import type { QualityAssessment } from "../shared/quality-assessment";
 import { db, pool, dbAvailable, type DatabaseTransaction } from "./db";
 import { loadPendingCitationMentions } from "./pending-citations";
@@ -3342,6 +3343,7 @@ export class DatabaseStorage implements IStorage {
     if (!row) return undefined;
     if (row.canonicalJudgmentId) {
       if (!followCanonical || row.canonicalJudgmentId === id) return undefined;
+      if (!await canonicalPointerSharesSource(id, row.canonicalJudgmentId)) return undefined;
       return this.getJudgmentDetail(row.canonicalJudgmentId, false);
     }
     if (row.isActive === false) return undefined;

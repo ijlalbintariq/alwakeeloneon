@@ -230,7 +230,7 @@ export default function CitationSearchPage() {
 
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
-                    onClick={() => setLocation(`/judgment/${item.id}`)}
+                    onClick={() => setLocation(`/judgment/current/${item.id}`)}
                     className="rounded-lg bg-primary/15 border border-primary/30 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/20"
                     data-testid={`button-view-judgment-${item.id}`}
                   >

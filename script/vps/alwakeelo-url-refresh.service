@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh verified historical judgment URL mappings from VPS sources
+After=docker.service
+Requires=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -n /opt/alwakeelo/url-compatibility/refresh.lock /bin/sh /opt/alwakeelo/url-refresh.sh
+Nice=10
+CPUQuota=100%
+TimeoutStartSec=30min

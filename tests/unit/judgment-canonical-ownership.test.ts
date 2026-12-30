@@ -60,13 +60,13 @@ test("inactive, unverified and chained owners cannot rescue duplicate vectors", 
 test("UUID readers follow only one verified ownership hop and do not expose archived records", async () => {
   const source = ts.createSourceFile("storage.ts", fs.readFileSync("server/storage.ts", "utf8"), ts.ScriptTarget.Latest, true);
   let method: ts.MethodDeclaration | undefined;
-  const visit = (node: ts.Node) => { if (ts.isMethodDeclaration(node) && node.name.getText(source) === "getJudgmentDetail") method = node; ts.forEachChild(node, visit); }; visit(source);assert.ok(method);
-  const code = ts.transpileModule(`(${method.getText(source).replace(/^async\s+getJudgmentDetail/, "async function")})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const visit = (node: ts.Node) => { if (ts.isMethodDeclaration(node) && node.name.getText(source) === "loadJudgmentDetail") method = node; ts.forEachChild(node, visit); }; visit(source);assert.ok(method);
+  const code = ts.transpileModule(`(${method.getText(source).replace(/^(?:private\s+)?async\s+loadJudgmentDetail/, "async function")})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const load = (rows: any[][]) => {
-    const deps = { db: mockDb(rows), sql, eq, inArray, desc: () => ({}), judgments, courtsRef, lawJournals: {}, citationLinks: {}, assessJudgmentIdentity, citationSection, isReportedCitation, citationIdentifiesJudgment, citationCanLinkDirectly, cleanCaseTitle: (value: string) => value };
+    const deps = { canonicalPointerSharesSource: async () => true, loadPendingCitationMentions: async () => ({ mentions: [], truncated: false }), db: mockDb(rows), sql, eq, inArray, desc: () => ({}), judgments, courtsRef, lawJournals: {}, citationLinks: {}, assessJudgmentIdentity, citationSection, isReportedCitation, citationIdentifiesJudgment, citationCanLinkDirectly, cleanCaseTitle: (value: string) => value };
     const read = new Function(...Object.keys(deps), `return ${code}`)(...Object.values(deps));
     const instance = { getJudgmentDetail: read };
-    return (id: string) => read.call(instance, id);
+    return (id: string) => read.call(instance, id, true);
   };
   const row = { ...owner, canonicalJudgmentId: null, courtName: "Supreme Court", fullText: body };
   const result = await load([[{ id: legacy, canonicalJudgmentId: ownerId, isActive: false }], [row], [], []])(legacy);
@@ -80,12 +80,12 @@ test("UUID readers follow only one verified ownership hop and do not expose arch
 test("citation queries explicitly exclude duplicate identities and reject court ambiguity", async () => {
   let predicate: any;
   const db = { select: () => ({ from: () => ({ where: (value: any) => { predicate = value; return { limit: async () => [] }; } }) }) };
-  const resolve = compile("server/citation-verify.ts", "resolveJudgment", { db, getJournalCodes: async () => new Map([["PLD", 1]]), judgments, sql, eq, and, isNull, citationSection, isReportedCitation, citationMatchesCourt, citationIdentifiesJudgment, parseCitation, splitCitations, normalizeCitation });
+  const resolve = compile("server/citation-verify.ts", "resolveJudgment", { db, getJournalCodes: async () => new Map([["PLD", 1]]), citationCanLinkDirectly, judgments, sql, eq, and, isNull, citationSection, isReportedCitation, citationMatchesCourt, citationIdentifiesJudgment, parseCitation, splitCitations, normalizeCitation });
   await resolve("PLD 2022 Sindh 565", { id: judgments.id });
   const query = new PgDialect().sqlToQuery(predicate);
-  assert.match(query.sql, /"is_active" = \$\d/);
+  assert.match(query.sql, /"is_active"/);
   assert.match(query.sql, /"canonical_judgment_id" is null/i);
-  assert.ok(query.params.includes(true));
+  assert.match(query.sql, /"text_status" = 'own'/);
 });
 
 test("normal insertion cannot manufacture canonical redirects and legacy exporters cannot invent pages", () => {

@@ -16,7 +16,7 @@ export function judgmentDecisionDate(value: PublicJudgmentIdentity["decisionDate
 }
 
 export function publicJudgmentSeo(record: PublicJudgmentIdentity) {
-  const url = `https://www.alwakeelo.com/judgment/${encodeURIComponent(record.id)}`;
+  const url = `https://www.alwakeelo.com/judgment/current/${encodeURIComponent(record.id)}`;
   const confirmed = record.textIntegrity === "own";
   const name = record.title?.trim() || "Pakistani judgment";
   const citation = record.citation?.trim();

@@ -8,7 +8,7 @@ const dom = new JSDOM('<html><head><meta name="robots" content="index,follow"><l
 const originalFetch = globalThis.fetch;
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true,
   // tsx uses classic JSX for components that Vite compiles with the automatic runtime.
-  React });
+  React, navigator: dom.window.navigator });
 const { createRoot } = await import("react-dom/client");
 const { default: Reader } = await import("../../client/src/experimental/pages/PreviewPublicJudgment");
 const { FormattedJudgmentText } = await import("../../client/src/components/formatted-judgment-text");
@@ -53,7 +53,7 @@ test("late judgment responses cannot replace the case at the current URL", async
   assert.equal(document.querySelector("h1")?.textContent?.trim(), "New Case vs State");
   assert.doesNotMatch(document.body.textContent || "", /Old Case/);
   assert.match(document.title, /New Case/);
-  assert.equal(document.querySelector("#canonical-link")?.getAttribute("href"), `https://www.alwakeelo.com/judgment/${two}`);
+  assert.equal(document.querySelector("#canonical-link")?.getAttribute("href"), `https://www.alwakeelo.com/judgment/current/${two}`);
 });
 
 test("navigation removes the previous judgment and its metadata while the next case loads", async () => {
@@ -84,7 +84,7 @@ test("the public reader cannot link the current citation to an incoming citing j
   }));
   const links = [...document.querySelectorAll("a")];
   assert.equal(links.find(a => a.textContent === "2024 SCMR 1085")?.getAttribute("href"), "/citation-search?q=2024%20SCMR%201085");
-  assert.equal(links.find(a => a.textContent === "2025 SCMR 999")?.getAttribute("href"), `/judgment/${two}`);
+  assert.equal(links.find(a => a.textContent === "2025 SCMR 999")?.getAttribute("href"), `/judgment/current/${two}`);
 });
 
 test("unconfirmed text and PDF remain accessible without publishing confirmed-case metadata", async () => {
@@ -111,7 +111,7 @@ test("PDF-only records keep their original PDF and noindex warning", async () =>
 test("citation lookups use the resolved judgment UUID in canonical metadata", async () => {
   await show("2024-SCMR-1085");
   await respond("2024-SCMR-1085", record(one, "Resolved Case vs State"));
-  assert.equal(document.querySelector("#canonical-link")?.getAttribute("href"), `https://www.alwakeelo.com/judgment/${one}`);
+  assert.equal(document.querySelector("#canonical-link")?.getAttribute("href"), `https://www.alwakeelo.com/judgment/current/${one}`);
   assert.match(document.title, /Resolved Case/);
 });
 
@@ -133,7 +133,7 @@ test("public reader exposes a citable summary and one accurate schema graph", as
   await respond(one, record(one, "Example Case", { decisionDate: "2024-01-15" }));
   const summary = document.querySelector('[aria-label="Judgment citation and verification"]');
   assert.match(summary?.textContent || "", /Example Case.*2024 SCMR 1085.*Supreme Court.*2024-01-15/);
-  assert.equal(summary?.querySelector("a")?.getAttribute("href"), `https://www.alwakeelo.com/judgment/${one}`);
+  assert.equal(summary?.querySelector("a")?.getAttribute("href"), `https://www.alwakeelo.com/judgment/current/${one}`);
   const scripts = document.querySelectorAll('script[type="application/ld+json"]');
   assert.equal(scripts.length, 1);
   const graph = JSON.parse(scripts[0].textContent || "{}")["@graph"];

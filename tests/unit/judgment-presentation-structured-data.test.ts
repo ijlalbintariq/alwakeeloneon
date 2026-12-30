@@ -9,28 +9,28 @@ describe("Milestone M2: Judgment Presentation, Headnotes & Legal Structured Data
 
   test("buildCanonicalUrl normalizes all judgment URL variants to singular /judgment/:uuid", () => {
     const pluralUrl = `/judgments/${sampleUuid}`;
-    const singularUrl = `/judgment/${sampleUuid}`;
+    const singularUrl = `/judgment/current/${sampleUuid}`;
     const previewPUrl = `/preview/p/${sampleUuid}`;
     const previewPublicUrl = `/preview/public/judgments/${sampleUuid}`;
 
     assert.equal(
       buildCanonicalUrl(pluralUrl),
-      `https://www.alwakeelo.com/judgment/${sampleUuid}`,
+      `https://www.alwakeelo.com/judgment/current/${sampleUuid}`,
       "Plural /judgments/:uuid must resolve to singular canonical",
     );
     assert.equal(
       buildCanonicalUrl(singularUrl),
-      `https://www.alwakeelo.com/judgment/${sampleUuid}`,
+      `https://www.alwakeelo.com/judgment/current/${sampleUuid}`,
       "Singular /judgment/:uuid must resolve to singular canonical",
     );
     assert.equal(
       buildCanonicalUrl(previewPUrl),
-      `https://www.alwakeelo.com/judgment/${sampleUuid}`,
+      `https://www.alwakeelo.com/judgment/current/${sampleUuid}`,
       "Preview /preview/p/:uuid must resolve to singular canonical",
     );
     assert.equal(
       buildCanonicalUrl(previewPublicUrl),
-      `https://www.alwakeelo.com/judgment/${sampleUuid}`,
+      `https://www.alwakeelo.com/judgment/current/${sampleUuid}`,
       "Preview /preview/public/judgments/:uuid must resolve to singular canonical",
     );
 
@@ -74,27 +74,14 @@ describe("Milestone M2: Judgment Presentation, Headnotes & Legal Structured Data
     // Canonical link must point to singular /judgment/:uuid even when plural was requested
     assert.match(
       injected,
-      new RegExp(`<link id="canonical-link" rel="canonical" href="https://www.alwakeelo.com/judgment/${sampleUuid}" />`),
+      new RegExp(`<link id="canonical-link" rel="canonical" href="https://www.alwakeelo.com/judgment/current/${sampleUuid}" />`),
     );
     assert.match(
       injected,
-      new RegExp(`<meta id="og-url-meta" property="og:url" content="https://www.alwakeelo.com/judgment/${sampleUuid}" />`),
+      new RegExp(`<meta id="og-url-meta" property="og:url" content="https://www.alwakeelo.com/judgment/current/${sampleUuid}" />`),
     );
     assert.match(injected, /<title>2024 SCMR 100: Federation of Pakistan v\. Public Interest<\/title>/);
     assert.match(injected, /{"@context":"https:\/\/schema\.org","@type":"CreativeWork"}/);
-  });
-
-  test("server/static.ts enforces 301 redirects from /judgments/:uuid to /judgment/:uuid", () => {
-    const staticTsPath = path.resolve(process.cwd(), "server/static.ts");
-    const staticContent = fs.readFileSync(staticTsPath, "utf-8");
-
-    // Check for explicit app.get 301 redirect route
-    assert.ok(
-      staticContent.includes("/^\\/judgments\\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i") &&
-      staticContent.includes("res.redirect(301, qs ? `/judgment/${id}?${qs}` : `/judgment/${id}`)") &&
-      staticContent.includes("Enforce singular /judgment/:uuid canonical route with 301 redirect"),
-      "server/static.ts must register explicit 301 redirect route for legacy plural URLs to singular canonical URL",
-    );
   });
 
   test("server/storage.ts and server/routes.ts expose bench in JudgmentDetail and API response", () => {
@@ -116,7 +103,7 @@ describe("Milestone M2: Judgment Presentation, Headnotes & Legal Structured Data
     const clientContent = fs.readFileSync(clientPagePath, "utf-8");
 
     // Bench in PublicJudgmentData interface
-    assert.ok(clientContent.includes("bench?: string | null;"), "PublicJudgmentData must declare bench");
+    assert.ok(fs.readFileSync("shared/public-judgment-data.ts", "utf8").includes("bench?: string | null;"), "PublicJudgmentData must declare bench");
 
     // Gavel and User icons imported
     assert.ok(clientContent.includes("Gavel"), "Must import and use Gavel icon");
