@@ -16,3 +16,9 @@ test("unreported matching uses the actual docket, declared date and first party;
  assert.equal(matchLegacyIdentity(old,target)?.method,"docket_court_date_party");
  assert.equal(matchLegacyIdentity({...old,opening:old.opening.replace('2024-06-06','2024-06-07')},target),null);
 });
+test("caption typography and a named representative do not hide a proved report identity",()=>{
+ const old={...source,title:'Messrs Example Pvt Ltd through its Director vs The State',opening:opening('2024 SCMR 123','Messrs Example Pvt Ltd through its Director vs The State')};
+ const current={...target,title:'Example Private Limited vs State',opening:opening('2024 SCMR 123','Example Private Limited vs State')};
+ assert.equal(matchLegacyIdentity(old,current)?.method,'reported_header_court_parties');
+ assert.equal(matchLegacyIdentity({...old,title:'Other Example Private Limited vs State',opening:opening('2024 SCMR 123','Other Example Private Limited vs State')},current),null);
+});

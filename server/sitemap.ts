@@ -22,7 +22,8 @@ import type { Request, Response } from "express";
 import fs from "fs";
 import path from "path";
 import { and, asc, desc, inArray } from "drizzle-orm";
-import { db } from "./db";
+import { db, pool } from "./db";
+import { PUBLIC_STATUTE_FILTER, statuteProvisionUrl } from "./public-statute-provisions";
 import { judgments, statuteDocuments } from "@shared/schema";
 import { BLOG_ARTICLES } from "../shared/blog-data";
 import { getIndexableJudgmentIds, indexableJudgmentCandidateFilter } from "./judgment-indexability";
@@ -65,6 +66,13 @@ async function countStatuteDocuments(): Promise<number> {
   return cachedCount("statute_documents", async () => {
     const [row] = await db.select({ count: sqlCountStar() }).from(statuteDocuments);
     return Number(row?.count || 0);
+  });
+}
+
+async function countStatuteProvisions(): Promise<number> {
+  return cachedCount("statute_provisions", async () => {
+    const result = await pool.query(`SELECT count(*) AS count FROM statutes WHERE ${PUBLIC_STATUTE_FILTER}`);
+    return Number(result.rows[0]?.count || 0);
   });
 }
 
@@ -121,8 +129,9 @@ export async function handleSitemapIndex(req: Request, res: Response): Promise<v
     const judgmentTotal = await countActiveJudgments();
     const judgmentPages = Math.max(0, Math.ceil(judgmentTotal / PAGE_SIZE));
 
-    const statuteTotal = await countStatuteDocuments();
+    const statuteTotal = await countStatuteProvisions();
     const statutePages = Math.max(0, Math.ceil(statuteTotal / PAGE_SIZE));
+    const documentPages = Math.ceil((await countStatuteDocuments()) / PAGE_SIZE);
 
     const entries: string[] = [];
     entries.push(sitemapIndexEntry(`${origin}/sitemap-static.xml`));
@@ -133,6 +142,9 @@ export async function handleSitemapIndex(req: Request, res: Response): Promise<v
     }
     for (let n = 1; n <= statutePages; n += 1) {
       entries.push(sitemapIndexEntry(`${origin}/sitemap-statutes-${n}.xml`));
+    }
+    for (let n = 1; n <= documentPages; n += 1) {
+      entries.push(sitemapIndexEntry(`${origin}/sitemap-statute-documents-${n}.xml`));
     }
 
     const body =
@@ -293,7 +305,7 @@ async function listedJudgmentBlocks(ids: string[], origin: string, changefreq: s
   return blocks;
 }
 
-export async function handleSitemapStatutes(req: Request, res: Response): Promise<void> {
+export async function handleSitemapStatuteDocuments(req: Request, res: Response): Promise<void> {
   const n = parsePageNumber(typeof req.params.n === "string" ? req.params.n : undefined);
   if (n == null) return void res.status(404).type("text/plain").send("Invalid sitemap page");
 
@@ -323,5 +335,23 @@ export async function handleSitemapStatutes(req: Request, res: Response): Promis
   } catch (err) {
     console.error(`[sitemap:statutes:${n}] failed`, err);
     res.status(500).type("text/plain").send("Sitemap page failed");
+  }
+}
+
+/** The VPS statutory catalogue stores provisions separately from uploaded Acts. */
+export async function handleSitemapStatutes(req: Request, res: Response): Promise<void> {
+  const n = parsePageNumber(typeof req.params.n === "string" ? req.params.n : undefined);
+  if (n == null) return void res.status(404).type("text/plain").send("Invalid sitemap page");
+  try {
+    const rows = await pool.query<{ id: number }>(`SELECT id FROM statutes WHERE ${PUBLIC_STATUTE_FILTER}
+      ORDER BY id LIMIT $1 OFFSET $2`, [PAGE_SIZE, (n - 1) * PAGE_SIZE]);
+    if (!rows.rows.length) return void res.status(404).type("text/plain").send("Sitemap page out of range");
+    const blocks = rows.rows.map(row => urlBlock(statuteProvisionUrl(row.id), null, "yearly", "0.6"));
+    res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=3600");
+    res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${blocks.join("\n")}\n</urlset>\n`);
+  } catch {
+    res.setHeader("Retry-After", "30");
+    res.setHeader("Cache-Control", "no-store");
+    res.status(503).type("text/plain").send("Statute sitemap temporarily unavailable");
   }
 }

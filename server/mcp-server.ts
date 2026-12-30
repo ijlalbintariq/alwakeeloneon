@@ -14,6 +14,7 @@ import { isOpenRouterAvailable, chatWithOpenRouter } from "./openrouter";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { db } from "./db";
+import { linkStatuteResults } from "./public-statute-provisions";
 import { bulletinSummarySchema, searchBulletinSummaries } from "./bulletin-research";
 import { loadPendingCitationMentions } from "./pending-citations";
 import { judgmentSourceUrl, judgmentGeneratedPdfUrl, resolveJudgment, assessJudgmentIdentity, protectJudgmentDetail, prepareJudgmentDetail, judgmentPdfUrl,
@@ -438,6 +439,8 @@ export function registerAllTools(server: McpServer) {
       query: z.string(),
       latencyMs: z.number(),
       statutes: z.array(z.object({
+        id: z.number().optional(),
+        sourceUrl: z.string().optional(),
         shortTitle: z.string().optional(),
         section: z.string().optional(),
         description: z.string().optional(),
@@ -474,13 +477,13 @@ export function registerAllTools(server: McpServer) {
       retrieval_version: RETRIEVAL_VERSION,
       query,
       latencyMs: latency,
-      statutes: retrievalResult.statutes.map((s) => ({
+      statutes: await linkStatuteResults(retrievalResult.statutes.map((s) => ({
         shortTitle: s.shortTitle,
         section: s.section,
         description: s.description,
         punishment: s.punishment,
         statuteDocumentTitle: s.statuteDocumentTitle,
-      })),
+      }))),
     };
 
     await logToolUsage(userId, "search-statutes", query, JSON.stringify(payload));

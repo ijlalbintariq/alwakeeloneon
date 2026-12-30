@@ -130,7 +130,9 @@ test("a page whose stored-own candidates all fail identity remains a safe empty 
 
 test("curated priority and tier2 use current confirmed IDs and actual modification dates", async () => {
   const mock = mockDb([[{ id: one, updatedAt: new Date("2026-11-02Z") }]]);
-  const build = sitemapFunction("listedJudgmentBlocks", { db: mock.db, judgments, and, inArray, indexableJudgmentCandidateFilter, getIndexableJudgmentIds: async () => new Set([one]), urlBlock, isoDate });
+  const build = sitemapFunction("listedJudgmentBlocks", { db: mock.db, judgments, and, inArray, indexableJudgmentCandidateFilter,
+    resolveLegacyJudgmentIds: async (ids: string[]) => { assert.deepEqual(ids, [one, two]); return [one]; },
+    getIndexableJudgmentIds: async (ids: string[]) => { assert.deepEqual(ids, [one]); return new Set([one]); }, urlBlock, isoDate });
   const blocks = await build([one, two], siteOrigin(), "weekly", "1.0");
   assert.equal(blocks.length, 1);
   assert.match(blocks[0], /<lastmod>2026-11-02<\/lastmod>/);

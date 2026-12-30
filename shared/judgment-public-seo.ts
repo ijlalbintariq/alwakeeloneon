@@ -67,6 +67,7 @@ export function JudgmentCitationSummary({ record }: { record: PublicJudgmentIden
     h("p", null, seo.description),
     h("h2", { className: "text-lg font-semibold" }, "How can I cite and verify this judgment?"),
     h("p", null, "Use the case title and recorded citation, court and decision date above. Read the original judgment before relying on a headnote or extracted text. Citation links alone do not establish that a decision remains good law. Al Wakeelo is a research platform, not the issuing court."),
+    !record.citation?.trim() ? h("p", null, "No report citation has been verified for this decision. Use its case title, court and case number. Provisional identifiers in old archive headers are not verified report citations.") : null,
     h("a", { href: seo.url, className: "underline break-all" }, "Permanent judgment link"),
     h("p", null, "Missing or incorrect information? ", h("a", { href: "/contact", className: "underline" }, "Report a record issue"), "."));
 }

@@ -94,7 +94,9 @@ import { scanUploadedBuffer } from "./file-scan";
 import { getSecurityEvents, recordSecurityEvent } from "./security-monitoring";
 import { classifyDocumentMetadata, type DocumentMetadata } from "./document-classifier";
 import { generateDocxBuffer } from "./services/docx-generator";
-import { handleSitemapIndex, handleSitemapStatic, handleSitemapJudgments, handleSitemapJudgmentsPriority, handleSitemapJudgmentsTier2, handleSitemapStatutes, clearSitemapCache } from "./sitemap";
+import { handleSitemapIndex, handleSitemapStatic, handleSitemapJudgments, handleSitemapJudgmentsPriority, handleSitemapJudgmentsTier2, handleSitemapStatutes, handleSitemapStatuteDocuments, clearSitemapCache } from "./sitemap";
+import { registerPublicStatuteProvisions, linkStatuteResults } from "./public-statute-provisions";
+import { registerPublicationReceipts } from "./publication-receipts";
 import { getIndexNowKey } from "./indexnow";
 import { generateClauseFromPrompt, suggestClauses } from "./retrieval/clause-library";
 import { extractTocFromText } from "./retrieval/toc-parser";
@@ -8040,6 +8042,8 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+  registerPublicStatuteProvisions(app);
+  registerPublicationReceipts(app);
   // Public Blog Routes
   app.get("/api/blogs", async (req, res) => {
     try {
@@ -8299,6 +8303,7 @@ app.post("/api/admin/blogs/generate", async (req: any, res) => {
   app.get("/sitemap-judgments-tier2.xml", handleSitemapJudgmentsTier2);
   app.get("/sitemap-judgments-:n.xml", handleSitemapJudgments);
   app.get("/sitemap-statutes-:n.xml", handleSitemapStatutes);
+  app.get("/sitemap-statute-documents-:n.xml", handleSitemapStatuteDocuments);
 
   // IndexNow key verification — Bing/Yandex fetch /{key}.txt to verify ownership
   app.get("/:key.txt", (req, res, next) => {
@@ -24256,13 +24261,13 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
       db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, req.mcpApiKeyId)).catch(() => {});
 
       res.json({
-        statutes: retrievalResult.statutes.map((s) => ({
+        statutes: await linkStatuteResults(retrievalResult.statutes.map((s) => ({
           shortTitle: s.shortTitle,
           section: s.section,
           description: s.description,
           punishment: s.punishment,
           statuteDocumentTitle: s.statuteDocumentTitle,
-        })),
+        }))),
       });
     } catch (err) {
       res.status(500).json({ error: "Statutes search failed" });

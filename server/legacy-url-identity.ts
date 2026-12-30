@@ -1,11 +1,18 @@
 import { readJudgmentHeader, courtIdentity } from "./archive-citation-core";
 import { assessJudgmentIdentity, citationIdentifiesJudgment, splitCitations } from "./citation-verify";
+import { legacyCourtDocument } from "./legacy-court-envelope";
 
 export type LegacyIdentity = { id: string; citation: string; title: string; court: string; opening: string; textStatus?: string };
 const compact = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\bm\s*\/\s*o\b/g,"ministry of").replace(/\b(?:and\s+\d*\s*others?|petitioners?|respondents?|appellants?|applicants?)\b/g,"").replace(/[^\p{L}\p{N}]/gu,"");
+export const legacyIdentityOpening = (text: string) => legacyCourtDocument(text)?.body || text;
+export const legacyDocketKey = (docket: string, court: string) => `${courtIdentity(court) || ''}:${compact(docket)}`;
 function parties(title: string) {
   const pair=title.split(/\s+(?:versus|vs?\.?)\s+/i);
-  return pair.length===2 ? pair.map(compact) : null;
+  const caption=(value:string)=>compact(value
+    .replace(/\bthrough\b[\s\S]*$/i,'')
+    .replace(/\bm\s*\/\s*s\b|\b(?:messrs|mr|mrs|mst|the)\b/gi,'')
+    .replace(/\bltd\b/gi,'limited').replace(/\bpvt\b/gi,'private').replace(/\bgovt\b/gi,'government'));
+  return pair.length===2 ? pair.map(caption) : null;
 }
 function sourceParties(source: LegacyIdentity, printed: string | undefined) {
   const direct=printed&&parties(printed);
@@ -15,8 +22,8 @@ function sourceParties(source: LegacyIdentity, printed: string | undefined) {
   return pair&&pair.every(name=>name.length>=5&&opening.includes(name)) ? pair : null;
 }
 function declaredDate(text: string): string | null {
-  const opening=text.slice(0,4000);
-  const value=opening.match(/(?:^|\n)\s*(?:Date\s+of\s+(?:Judgment|Decision)|Decision\s+Date)\s*[:：]\s*([^\n]{6,70})/i)?.[1]
+  const opening=text.slice(0,16000).split(/^\s*(?:J\s*U\s*D\s*G\s*M\s*E\s*N\s*T|O\s*R\s*D\s*E\s*R)\s*$/im)[0];
+  const value=opening.match(/(?:^|\n)\s*(?:Date\s+of\s+(?:Judgment|Decision|Order)|Decision\s+Date)\s*[:：]?\s*([^\n]{6,70})/i)?.[1]
     || opening.match(/\bdecided\s+on\s+([^\n]{6,60})/i)?.[1];
   if(!value)return null;
   const clean=value.replace(/(\d)(?:st|nd|rd|th)\b/gi,"$1").replace(/[,;.]+$/g,"").trim();
@@ -30,6 +37,8 @@ function declaredDate(text: string): string | null {
 
 /** Independent case identifiers must agree; an index citation alone is not proof. */
 export function matchLegacyIdentity(source: LegacyIdentity, target: LegacyIdentity) {
+  source={...source,opening:legacyIdentityOpening(source.opening)};
+  target={...target,opening:legacyIdentityOpening(target.opening)};
   if(assessJudgmentIdentity(target).textIntegrity!=="own")return null;
   const a=readJudgmentHeader(source.opening),b=readJudgmentHeader(target.opening);
   const court=courtIdentity(a.court||"");

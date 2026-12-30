@@ -1,4 +1,6 @@
 import { assessJudgmentIdentity as assessDocketIdentity, readJudgmentHeader as readArchiveHeader, courtIdentity as archiveCourtIdentity } from "./archive-citation-core";
+import { legacyCourtDocument } from "./legacy-court-envelope";
+import { publicJudgmentReference } from "../shared/public-judgment-reference";
 /**
  * Citation verification, shared by the MCP protocol tools (server/mcp-server.ts)
  * and the REST endpoints under /api/mcp/* (server/routes.ts).
@@ -548,6 +550,11 @@ export function readJudgmentHeader(text: string): { title?: string; reported?: s
 
 /** Check internal consistency only; source authenticity still requires independent verification. */
 export function assessJudgmentIdentity(record: JudgmentIdentity): JudgmentIntegrity {
+  // The old court scraper prepended provisional CITATION/PARTIES labels. For
+  // explicitly unreported records validate the unchanged native court text,
+  // never that administrative envelope or its invented report-like label.
+  const native = !String(record.citation || "").trim() && legacyCourtDocument(record.opening || "");
+  if (native) record = { ...record, opening: native.body };
   const legacy = assessLegacyJudgmentIdentity(record);
   if (legacy.textIntegrity === "own" || legacy.identityConflict || record.textStatus !== "own") {
     return legacy;
@@ -650,6 +657,24 @@ export function verifiedReportedCitations(record: JudgmentIdentity): string[] {
  */
 export async function resolveJudgment<T extends Record<string, any>>(raw: string, selection: T): Promise<any | undefined> {
   if (!db?.select) return undefined;
+  if (/^(?:https?:\/\/|\/)/i.test(String(raw || '').trim())) {
+    let reference;
+    try { reference = publicJudgmentReference(raw); } catch { return undefined; }
+    if (reference.kind === 'citation') raw = reference.value;
+    else {
+      let id = reference.value;
+      if (reference.kind === 'legacy') {
+        const { lookupLegacyJudgmentUrl } = await import('./legacy-judgment-urls');
+        const old = await lookupLegacyJudgmentUrl(id);
+        if (old?.kind === 'unavailable') return undefined;
+        if (old) id = old.targetId;
+      }
+      const { getIndexableJudgmentIds } = await import('./judgment-indexability');
+      if (!(await getIndexableJudgmentIds([id])).has(id)) return undefined;
+      const [row] = await db.select(selection).from(judgments).where(eq(judgments.id, id)).limit(1);
+      return row;
+    }
+  }
   const requestedReports = splitCitations(raw);
   if (requestedReports.length > 1) {
     if (requestedReports.length > 12) return undefined;

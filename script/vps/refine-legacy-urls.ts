@@ -6,7 +6,7 @@ const pool={query:async(sql:string,args:any[]=[])=>{
  const reply=await replies.next();if(reply.done)throw new Error('Migration transport closed');
  const value=JSON.parse(reply.value);if(value.error)throw new Error(value.error);return value;
 },end:async()=>{process.stdin.destroy();}};
-import {matchLegacyIdentity, type LegacyIdentity} from '../../server/legacy-url-identity';
+import {matchLegacyIdentity, legacyIdentityOpening, legacyDocketKey, type LegacyIdentity} from '../../server/legacy-url-identity';
 import {readJudgmentHeader} from '../../server/archive-citation-core';
 import {normalizeCitation,splitCitations} from '../../server/citation-verify';
 import fs from 'node:fs';
@@ -20,6 +20,21 @@ for(const row of rows.rows){
   const ids=byCitation.get(key)||[];ids.push(row.id);byCitation.set(key,ids);
  }
 }
+// The previous matcher only shortlisted by report citation or identical UUID.
+// Native docket-only decisions need a separate court-qualified candidate index.
+const byDocket=new Map<string,string[]>();
+let cursor='00000000-0000-0000-0000-000000000000';
+for(;;){
+ const batch=await pool.query(`SELECT id,court_name_snapshot AS court,left(full_text,16000) AS opening
+  FROM judgments WHERE id>$1 AND is_active AND canonical_judgment_id IS NULL AND text_status='own'
+  AND (citation_string='' OR citation_string ~* '^(20[0-9]{2}[[:space:]]+[SILPB]HC)') ORDER BY id LIMIT 500`,[cursor]);
+ if(!batch.rows.length)break;
+ for(const row of batch.rows){
+  const header=readJudgmentHeader(legacyIdentityOpening(row.opening||''));
+  if(header.docket){const key=legacyDocketKey(header.docket,header.court||row.court||'');const ids=byDocket.get(key)||[];ids.push(row.id);byDocket.set(key,ids);}
+ }
+ cursor=batch.rows.at(-1).id;
+}
 let last='00000000-0000-0000-0000-000000000000',checked=0,recovered=0;
 status('Checking unresolved original case headings');
 for(;;){
@@ -32,7 +47,8 @@ for(;;){
   const candidates=new Set<string>();const current=byId.get(source.id);
   if(current?.active&&!current.canonicalId)candidates.add(source.id);
   if(current?.canonicalId)candidates.add(current.canonicalId);
-  const header=readJudgmentHeader(source.opening||'');
+  const header=readJudgmentHeader(legacyIdentityOpening(source.opening||''));
+  if(header.docket){const found=byDocket.get(legacyDocketKey(header.docket,header.court||source.court||''))||[];if(found.length<=40)for(const id of found)candidates.add(id);}
   for(const citation of [...splitCitations(header.reported||''),source.citation||''])for(const key of normalizeCitation(citation)){
    const found=byCitation.get(key)||[];if(found.length<=40)for(const id of found)candidates.add(id);
   }
