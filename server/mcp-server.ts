@@ -17,6 +17,8 @@ import { db } from "./db";
 import { linkStatuteResults } from "./public-statute-provisions";
 import { bulletinSummarySchema, searchBulletinSummaries } from "./bulletin-research";
 import { loadPendingCitationMentions } from "./pending-citations";
+import { collapsePrecedentCases } from "./precedent-case-groups";
+import { getSavedJudgmentResearch } from "./saved-judgment-research";
 import { judgmentSourceUrl, judgmentGeneratedPdfUrl, resolveJudgment, assessJudgmentIdentity, protectJudgmentDetail, prepareJudgmentDetail, judgmentPdfUrl,
   extractCitations, buildResearchCitationReport, citationMatchesCourt, citationIdentifiesJudgment, citationCanLinkDirectly,
 } from "./citation-verify";
@@ -233,9 +235,8 @@ export function registerAllTools(server: McpServer) {
     const result = await retrieveLegalCaseLaw({
       userId,
       query,
-      limit: safeLimit,
+      limit: Math.min(25, safeLimit * 3),
     });
-    const latency = Date.now() - t0;
 
 
     // -------------------------------------------------------------------
@@ -385,15 +386,16 @@ export function registerAllTools(server: McpServer) {
     });
     const duplicatesDropped = allRows.length - dedupedRows.length;
 
-    const keptRows = includeUnverified ? dedupedRows : dedupedRows.filter((r) => r.verified);
-    const droppedUnverified = dedupedRows.length - keptRows.length;
+    const eligibleRows = includeUnverified ? dedupedRows : dedupedRows.filter((r) => r.verified);
+    const droppedUnverified = dedupedRows.length - eligibleRows.length;
+    const keptRows = eligibleRows.slice(0, safeLimit);
 
     const payload = {
       version: VERSION,
       source: SOURCE,
       retrieval_version: RETRIEVAL_VERSION,
       query,
-      latencyMs: latency,
+      latencyMs: Date.now() - t0,
       verifiedOnly: !includeUnverified,
       droppedUnverified,
       duplicatesDropped,
@@ -512,6 +514,7 @@ export function registerAllTools(server: McpServer) {
       id: z.string(),
       citation: z.string(),
       reportedCitations: z.array(z.string()).optional().describe("Verified reports of this same judgment, including parallel journal citations."),
+      savedResearch: z.unknown().optional(),
       title: z.string().optional(),
       courtName: z.string().optional(),
       decisionDate: z.string().optional(),
@@ -609,6 +612,7 @@ export function registerAllTools(server: McpServer) {
           pdfUrl: detail.pdfUrl || (detail.textIntegrity === "own" ? judgmentGeneratedPdfUrl(detail.id) : undefined),
           pdfKind: detail.pdfUrl ? "original" : detail.textIntegrity === "own" ? "generated" : undefined,
           reportedCitations: detail.reportedCitations,
+          savedResearch: confirmed ? await getSavedJudgmentResearch(detail.id) : undefined,
           contentFormat: detail.contentFormat,
           sourceUrl: judgmentSourceUrl(judgmentRow.id),
           ...textCheck,
@@ -693,6 +697,7 @@ export function registerAllTools(server: McpServer) {
       pdfUrl: protectedDetail.pdfUrl || (protectedDetail.textIntegrity === "own" ? judgmentGeneratedPdfUrl(detail.id) : undefined),
       pdfKind: protectedDetail.pdfUrl ? "original" : protectedDetail.textIntegrity === "own" ? "generated" : undefined,
       reportedCitations: protectedDetail.reportedCitations,
+      savedResearch: confirmed ? await getSavedJudgmentResearch(detail.id) : undefined,
       contentFormat: protectedDetail.contentFormat,
       sourceUrl: judgmentSourceUrl(detail.id),
       ...textCheck,
@@ -960,6 +965,7 @@ export function registerAllTools(server: McpServer) {
       }),
       nodes: z.array(z.object({
         id: z.string(),
+        recordIds: z.array(z.string()).optional(),
         citation: z.string(),
         title: z.string().nullable().optional(),
         year: z.number().nullable().optional(),
@@ -985,6 +991,10 @@ export function registerAllTools(server: McpServer) {
       unreliableEdges: z.number(),
       outgoingTotal: z.number(),
       incomingTotal: z.number(),
+      incomingCasesShown: z.number(),
+      outgoingCasesShown: z.number(),
+      duplicatesCollapsed: z.number(),
+      savedResearch: z.unknown().optional(),
       truncated: z.boolean(),
       note: z.string().optional(),
     },
@@ -1138,7 +1148,8 @@ export function registerAllTools(server: McpServer) {
     const unresolvedMentions = pending.mentions.map(({ citation, evidenceQuote }) => ({
       citation, evidenceQuote, evidenceJudgmentId: String(root.id),
     }));
-    const unreliableEdges = edges.filter((e) => !e.reliable).length;
+    const grouped = await collapsePrecedentCases([...nodes.values()], edges);
+    const unreliableEdges = grouped.edges.filter((e) => !e.reliable).length;
     const payload = {
       version: VERSION,
       source: SOURCE,
@@ -1148,8 +1159,8 @@ export function registerAllTools(server: McpServer) {
         title: integrity.get(String(root.id)) === "own" ? root.title ?? undefined : undefined,
         textIntegrity: integrity.get(String(root.id)) || "unknown",
       },
-      nodes: [...nodes.values()],
-      edges,
+      nodes: grouped.nodes,
+      edges: grouped.edges,
       unresolvedMentions,
       unresolvedOutgoingTotal: pending.total,
       relatedBulletinSummaries: rootTextIsOwn
@@ -1158,8 +1169,13 @@ export function registerAllTools(server: McpServer) {
       unreliableEdges,
       outgoingTotal,
       incomingTotal,
+      incomingCasesShown: new Set(grouped.edges.filter(e => e.target === String(root.id)).map(e => e.source)).size,
+      outgoingCasesShown: new Set(grouped.edges.filter(e => e.source === String(root.id)).map(e => e.target)).size,
+      duplicatesCollapsed: grouped.duplicatesCollapsed,
+      savedResearch: rootTextIsOwn ? await getSavedJudgmentResearch(String(root.id)) : undefined,
       truncated: truncated || pending.total > unresolvedMentions.length,
       note: [
+        "incomingTotal/outgoingTotal count stored citation records. incomingCasesShown/outgoingCasesShown count distinct cases in this response; recordIds retains source-record aliases.",
         pending.total
           ? "Unresolved mentions identify references in the source text. The cited judgment and its treatment remain unverified."
           : null,

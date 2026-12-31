@@ -17,6 +17,8 @@ export interface JudgmentSummaryData {
   legalPrinciples: string[];
   keyFindings: string[];
   significance: string;
+  provenance?: string;
+  flags?: string[];
 }
 
 interface RatioDecidendiCardProps {
@@ -34,7 +36,7 @@ export const RatioDecidendiCard: React.FC<RatioDecidendiCardProps> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchSummary = async () => {
+  const fetchSummary = async (signal?: AbortSignal) => {
     if (!judgmentId) return;
 
     setLoading(true);
@@ -42,27 +44,33 @@ export const RatioDecidendiCard: React.FC<RatioDecidendiCardProps> = ({
     try {
       const res = await fetch(`/api/judgments/${encodeURIComponent(judgmentId)}/summary`, {
         credentials: "include",
+        signal,
       });
       if (!res.ok) {
         const errPayload = await res.json().catch(() => ({}));
         throw new Error(errPayload.message || `Server returned ${res.status}`);
       }
       const data = (await res.json()) as JudgmentSummaryData;
-      setSummary(data);
+      if (!signal?.aborted) setSummary(data);
     } catch (err: any) {
+      if (signal?.aborted) return;
       console.warn("Ratio decidendi fetch failed:", err);
       setError(err?.message || "Failed to load Ratio Decidendi summary.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
+    const controller = new AbortController();
+    setSummary(ratioDecidendi || null);
+    setError(null);
     if (ratioDecidendi) {
       setSummary(ratioDecidendi);
     } else {
-      fetchSummary();
+      fetchSummary(controller.signal);
     }
+    return () => controller.abort();
   }, [judgmentId, ratioDecidendi]);
 
   return (
@@ -84,20 +92,20 @@ export const RatioDecidendiCard: React.FC<RatioDecidendiCardProps> = ({
               </span>
             </h3>
             <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] dark:text-[#475569]">
-              Core judicial ruling, statutory interpretations & binding jurisprudence
+              Saved AI draft — verify the outcome and principles against the judgment
             </p>
           </div>
         </div>
 
         <button
           type="button"
-          onClick={fetchSummary}
+          onClick={() => fetchSummary()}
           disabled={loading}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F8FAFC] dark:bg-[#0B131E] hover:bg-[#F1F5F9] dark:bg-[#1E2D44] text-[#475569] hover:text-[#0F172A] dark:text-[#F8FAFC] text-xs font-semibold border border-[#E2E8F0] dark:border-[#1E2D44] transition-colors disabled:opacity-50"
-          title="Refresh Ratio Decidendi extraction"
+          title="Reload saved summary without generating a new one"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-[#105B38]" : ""}`} />
-          <span className="text-xs">Re-extract</span>
+          <span className="text-xs">Reload saved note</span>
         </button>
       </div>
 
@@ -114,7 +122,7 @@ export const RatioDecidendiCard: React.FC<RatioDecidendiCardProps> = ({
           </div>
           <button
             type="button"
-            onClick={fetchSummary}
+            onClick={() => fetchSummary()}
             className="px-3 py-1 rounded-lg bg-[#105B38] text-white text-xs font-bold hover:bg-[#0D4A2E] transition-colors"
           >
             Retry

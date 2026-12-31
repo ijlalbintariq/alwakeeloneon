@@ -12866,6 +12866,15 @@ RAG POLICY (STRICT):
   // ── AI-Powered Judgment Summary ─────────────────────────────────────────────
   // Returns a structured AI summary for a given judgment UUID. Caches the result
   // in the judgments.ai_summary JSONB column so subsequent requests are instant.
+  app.get("/api/judgments/:id/research-notes", async (req, res) => {
+    if (!getUserId(req)) return res.sendStatus(401);
+    const id = String(req.params.id || "");
+    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) return res.sendStatus(400);
+    try {
+      const { getSavedJudgmentResearch } = await import("./saved-judgment-research");
+      return res.json(await getSavedJudgmentResearch(id));
+    } catch { return res.status(503).json({ message: "Saved research is temporarily unavailable" }); }
+  });
   app.get("/api/judgments/:id/summary", async (req, res) => {
     const userId = getUserId(req);
     if (!userId) return res.sendStatus(401);
@@ -12893,6 +12902,9 @@ RAG POLICY (STRICT):
 
       const integrity = assessJudgmentIdentity(row);
       if (integrity.textIntegrity !== "own") return res.status(409).json({ message: integrity.textWarning, ...integrity });
+      const { getSavedJudgmentResearch } = await import("./saved-judgment-research");
+      const saved = await getSavedJudgmentResearch(id);
+      if (saved.summary) return res.json(saved.summary);
       const sourceHash = crypto.createHash("sha256").update(JSON.stringify([row.citation, row.title, row.court, row.body_hash])).digest("hex");
       // Old summaries have no source binding and must be regenerated.
       if (row.ai_summary) {
@@ -12902,6 +12914,8 @@ RAG POLICY (STRICT):
         } catch { /* A malformed cache is regenerated from validated text. */ }
       }
 
+      // Opening or refreshing a reader must never silently buy another summary.
+      if (req.query.generate !== "1") return res.status(404).json({ message: "No source-matched saved summary is available. No AI request was made." });
       // Check if OpenRouter is configured
       if (!process.env.OPENROUTER_API_KEY) {
         return res.status(503).json({ message: "AI summary service is not configured" });

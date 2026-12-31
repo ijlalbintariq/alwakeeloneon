@@ -300,3 +300,42 @@ test("provider decisions omitting confidence withhold cases without turning a co
     assert.equal(mixed.status,"checked");assert.deepEqual(mixed.rows,[family]);
   }finally{client.chat.completions.create=original;}
 });
+
+test('semantic rewriting retains user-supplied case names without accepting invented entities',()=>{
+ const intent=classifyQueryIntent('Ghulam Murtaza v The State narcotics sentencing');
+ const plan={...research(),primaryTopic:'other-legal',topics:['other-legal'],entities:['Ghulam Murtaza','Invented Person'],retrievalQuery:'narcotics sentencing guidelines'};
+ assert.equal(applySemanticIntent(intent,plan),true);
+ assert.match(intent.normalized,/^ghulam murtaza v the state narcotics/);
+ assert.doesNotMatch(intent.normalized,/invented/);
+});
+
+test('relevance review uses small complete batches and preserves candidate order',async()=>{
+ process.env.OPENROUTER_API_KEY='test-only';const client=getClient(),original=client.chat.completions.create;
+ const intent=classifyQueryIntent(question);applySemanticIntent(intent,research());
+ const rows=Array.from({length:12},(_,i)=>({...family,title:'Case '+i}));let calls=0;
+ try{
+  client.chat.completions.create=(async(params:any)=>{
+   const request=JSON.parse(params.messages[1].content);calls++;assert.ok(request.candidates.length<=5);
+   return {choices:[{message:{content:JSON.stringify({decisions:request.candidates.map((r:any)=>({index:r.index,relevant:true,confidence:0.95,evidence:r.summary}))})}}]};
+  }) as any;
+  const result=await reviewCaseRelevance(intent,rows);assert.equal(calls,3);assert.equal(result.status,'checked');assert.deepEqual(result.rows,rows);
+ }finally{client.chat.completions.create=original;}
+});
+
+test('a genuine quote over 200 characters is bounded without failing the complete review',async()=>{
+ process.env.OPENROUTER_API_KEY='test-only';const client=getClient(),original=client.chat.completions.create;
+ const intent=classifyQueryIntent(question);applySemanticIntent(intent,research());
+ const row={...family,summary:family.summary+' '+ 'Evidence of salary and financial means was considered. '.repeat(6)};
+ try{
+  client.chat.completions.create=(async()=>({choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,confidence:0.95,evidence:row.summary}]})}}]})) as any;
+  const result=await reviewCaseRelevance(intent,[row]);assert.equal(result.status,'checked');assert.deepEqual(result.rows,[row]);
+  client.chat.completions.create=(async()=>({choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,confidence:0.95,evidence:'Fabricated text '.repeat(25)}]})}}]})) as any;
+  assert.deepEqual((await reviewCaseRelevance(intent,[row])).rows,[]);
+ }finally{client.chat.completions.create=original;}
+});
+
+test('a named lookup keeps its raw case name even when the model omits entities',()=>{
+ const intent=classifyQueryIntent('Ghulam Murtaza v The State narcotics sentencing');
+ assert.equal(applySemanticIntent(intent,{...research(),entities:[],retrievalQuery:'narcotics sentencing guidelines'}),true);
+ assert.match(intent.normalized,/ghulam murtaza v the state/);
+});

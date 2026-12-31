@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh saved research outputs
+[Timer]
+OnBootSec=2m
+OnUnitInactiveSec=15m
+Persistent=true
+[Install]
+WantedBy=timers.target

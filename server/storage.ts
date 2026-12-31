@@ -2230,7 +2230,7 @@ export class DatabaseStorage implements IStorage {
       PLACEHOLDER_HEADNOTES_REGEX.test(headnotesRaw) ||
       isMetadataOnlySummary(headnotesRaw);
     const fullTextBody = extractSubstantiveSummary(fullTextStr);
-    const summaryStr = isPlaceholderHeadnotes && fullTextBody
+    const summaryStr = row.matchedExcerpt ? String(row.matchedExcerpt).replace(/<\/?m>/g, "").trim() : isPlaceholderHeadnotes && fullTextBody
       ? fullTextBody
       : headnotesRaw.slice(0, 600).trim();
 
@@ -2410,6 +2410,13 @@ export class DatabaseStorage implements IStorage {
     const tsNarrow = orderedTokens.slice(0, 3).join(" & ");
     const tsBroad = orderedTokens.join(" | ");
     const targetWindow = safeOffset + safeLimit;
+    const namedParty = safeQuery.match(/^(.{3,80}?)\s+(?:vs?\.?|versus)\s+/i)?.[1];
+    const nameWords = new Set((namedParty || "").toLowerCase().split(/\W+/));
+    const subjectWords = allTokens.filter(word => !nameWords.has(word) && !["state", "the", "vs", "versus"].includes(word));
+    const matchedExcerpt = subjectWords.length
+      ? sql`ts_headline('english',j.full_text,plainto_tsquery('english',${subjectWords.join(" ")}),
+          'StartSel=<m>,StopSel=</m>,MaxFragments=1,MaxWords=220,MinWords=100')`
+      : sql`NULL`;
 
     const runFtsQuery = async (tsExpr: ReturnType<typeof sql>, tsq: string, rankExpr: ReturnType<typeof sql>, fetchLimit: number) => {
       const ftsOrder =
@@ -2440,6 +2447,7 @@ export class DatabaseStorage implements IStorage {
           j.petitioner, j.respondent, j.headnotes, j.decision_date as "decisionDate", j.bench,
           j.text_status as "textStatus",
           LEFT(j.full_text, 1500) as "fullTextHead",
+          ${matchedExcerpt} as "matchedExcerpt",
           c.name as "courtName", j.court_name_snapshot as "courtSnapshot", l.code as "journalCode",
           j.authority_score as "authorityScore", j.is_overruled as "isOverruled",
           cand.relevance
@@ -2454,7 +2462,11 @@ export class DatabaseStorage implements IStorage {
 
     // Tier 1: Fast GIN-indexed title + headnotes FTS
     const phrasePat = `%${safeQuery}%`;
-    const titleHeadRank = sql`(ts_rank_cd(j.tsv_title_headnotes, to_tsquery('simple', ${tsBroad})) + CASE WHEN j.citation_string ILIKE ${phrasePat} THEN 5.0
+    // Same-name cases need the requested subject, not a newest-year tie break.
+    const namedCaseRank = /\s(?:vs?\.?|versus)\s/i.test(safeQuery)
+      ? sql`ts_rank_cd(to_tsvector('english',left(coalesce(j.full_text,''),16000)),plainto_tsquery('english',${safeQuery.replace(/\b(?:vs?|versus)\b\.?/gi, " ")}))`
+      : sql`0`;
+    const titleHeadRank = sql`(${namedCaseRank} + ts_rank_cd(j.tsv_title_headnotes, to_tsquery('simple', ${tsBroad})) + CASE WHEN j.citation_string ILIKE ${phrasePat} THEN 5.0
         WHEN j.title ILIKE ${phrasePat} THEN 3.0
         WHEN j.petitioner ILIKE ${phrasePat} OR j.respondent ILIKE ${phrasePat} THEN 2.0
         ELSE 0.0 END)`;

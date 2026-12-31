@@ -853,7 +853,11 @@ export function prepareJudgmentDetail<T extends {
     citations: check.textIntegrity === "own" ? (detail as any).citations : { made: [], received: [] },
     reportedCitations: check.textIntegrity === "own" ? citationsFromOwnHeader(identity) : undefined,
     contentFormat: hasText ? (pdfUrl ? "text_and_pdf" : "text") : (pdfUrl ? "pdf" : "unavailable"),
-    textWarning: check.textIntegrity === "own" ? undefined : pdfUrl && !hasText
+    textWarning: check.textIntegrity === "own"
+      ? detail.id === "f425a40b-dcf5-5d71-bae3-98894c9858fd"
+        ? "Source transcription warning: the sentencing charts and Act numerals in this archived text contain reported OCR errors. Do not quote chart figures or Act numbers without checking the original report. The generated PDF reproduces database text; it is not an original scan."
+        : undefined
+      : pdfUrl && !hasText
       ? "PDF available. Searchable text and case identity have not been verified. Open the PDF to read this record."
       : check.textWarning,
   } as T & JudgmentIntegrity & { contentFormat: string; reportedCitations?: string[] };

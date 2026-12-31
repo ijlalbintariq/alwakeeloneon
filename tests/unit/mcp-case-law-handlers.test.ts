@@ -17,7 +17,7 @@ function handler(name: string, deps: Record<string, any>): (input: any) => Promi
   const js = ts.transpileModule(`(${callback.getText(source)})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   return new Function(...Object.keys(deps), `return ${js}`)(...Object.values(deps));
 }
-const base = { VERSION: "test", SOURCE: "test", RETRIEVAL_VERSION: "test", PUBLIC_SITE: "https://example.test", judgmentGeneratedPdfUrl, recordMcpActivity: async () => {}, getAuthenticatedUserId: () => "test", enforceQuota: async () => {}, logToolUsage: async () => {} };
+const base = { getSavedJudgmentResearch: async () => ({summary:null,auditProposals:[],jobs:[]}), VERSION: "test", SOURCE: "test", RETRIEVAL_VERSION: "test", PUBLIC_SITE: "https://example.test", judgmentGeneratedPdfUrl, recordMcpActivity: async () => {}, getAuthenticatedUserId: () => "test", enforceQuota: async () => {}, logToolUsage: async () => {} };
 const opening = `Court Name: Supreme Court\nTitle: Ahmad Khan vs State\nReported As: 2024 SCMR 1085\nResult: allowed\n${"Judgment body. ".repeat(40)}`;
 const row = { id: "record", citation: "2024 SCMR 1085", title: "Ahmad Khan vs State", court: "Supreme Court", textStatus: "own", opening };
 
@@ -88,7 +88,7 @@ test("unconfirmed text remains inspectable without attaching an unchecked case t
 });
 
 test("MCP research never verifies arbitrary context through citation existence", async () => {
-  const research = handler("legal_research", { ...base, gatherKnowledgeContextV2: async () => "2024 SCMR 1085: unrelated holding", extractCitations: () => ["2024 SCMR 1085"], verifyCitations: async () => new Map([["2024 SCMR 1085", "record"]]) });
+  const research = handler("legal_research", { ...base, gatherKnowledgeWithHits: async () => ({contextString:"2024 SCMR 1085: unrelated holding",caseLawHits:[]}), buildResearchCitationReport: async () => ({citations:[{citation:"2024 SCMR 1085",verified:false}],unverified:["2024 SCMR 1085"],banner:"Context excerpts are unverified"}) });
   const result = (await research({ query: "test" })).structuredContent;
   assert.equal(result.citations[0].verified, false);
   assert.match(result.context, /Context excerpts are unverified/);
@@ -167,7 +167,7 @@ test("precedent edges require a matching citation as well as both case identitie
   const other={otherId:'22222222-2222-4222-8222-222222222222',otherCitation:'2025 SCMR 10',otherCourt:'Supreme Court',otherTitle:'Ali vs State',citationType:'referred_to'};
   const values=[[root],[{...other,citationText:'2025 SCMR 10'},{...other,citationText:'2025 SCMR 11'}],[{...other,citationText:root.citation},{...other,citationText:'2024 SCMR 999'}],[{n:2}],[{n:2}]];
   const db={select:()=>{const rows=values.shift()||[];const chain:any={then:(resolve:any,reject:any)=>Promise.resolve(rows).then(resolve,reject)};for(const name of ['from','innerJoin','where','orderBy','limit'])chain[name]=()=>chain;return chain;}};
-  const graph=handler('get_precedent_graph',{...base,db,judgments:{},citationLinks:{},eq(){},count(){},sql:()=>'',getValidatedJudgmentIntegrity:async()=>new Map([[root.id,'own'],[other.otherId,'own']]),citationIdentifiesJudgment,citationCanLinkDirectly});
+  const graph=handler('get_precedent_graph',{...base,db,judgments:{},citationLinks:{},eq(){},count(){},sql:()=>'',getValidatedJudgmentIntegrity:async()=>new Map([[root.id,'own'],[other.otherId,'own']]),citationIdentifiesJudgment,citationCanLinkDirectly,loadPendingCitationMentions:async()=>({mentions:[],total:0}),searchBulletinSummaries:async()=>[],collapsePrecedentCases:async(nodes:any[],edges:any[])=>({nodes,edges,duplicatesCollapsed:0})});
   const result=(await graph({judgment:root.id,limit:10})).structuredContent;
   assert.deepEqual(result.edges.map((edge:any)=>edge.reliable),[true,false,true,false]);
   assert.equal(result.unreliableEdges,2);
@@ -178,6 +178,7 @@ test("MCP statute search uses semantic query understanding and stops when unders
   let retrievals = 0;
   const search = handler("search_statutes", {
     ...base,
+    linkStatuteResults: async (rows: any[]) => rows,
     understandLegalQuery: async () => ready ? {status:"ready",intent:{normalized:"family court maintenance financial means",topics:[{id:"family"}]}} : {status:"unavailable"},
     runRetrieval: async (intent: any) => {
       retrievals++;
@@ -207,7 +208,7 @@ test("MCP URL helpers normalize apex alwakeelo.com to canonical www.alwakeelo.co
     );
     assert.equal(
       judgmentGeneratedPdfUrl("191a4499-1ed9-43e2-91e7-bc813bb6e1f0"),
-      "https://www.alwakeelo.com/api/public/judgments/191a4499-1ed9-43e2-91e7-bc813bb6e1f0/pdf",
+      "https://www.alwakeelo.com/api/public/judgments/191a4499-1ed9-43e2-91e7-bc813bb6e1f0/pdf?current=1",
     );
 
     process.env.PUBLIC_SITE_URL = "http://alwakeelo.com/";
@@ -224,8 +225,18 @@ test("judgment PDF route overrides restrictive CSP so Chrome inline PDF viewer w
   const routesSource = fs.readFileSync("server/routes.ts", "utf8");
   const idx = routesSource.indexOf("const handleJudgmentPdfDownload");
   assert.ok(idx !== -1);
-  const snippet = routesSource.slice(idx, idx + 3600);
+  const snippet = routesSource.slice(idx, routesSource.indexOf('app.get("/api/public/judgments/:id/pdf"', idx));
   assert.match(snippet, /res\.setHeader\("X-Frame-Options",\s*"SAMEORIGIN"\)/);
   assert.match(snippet, /res\.setHeader\("Content-Security-Policy",\s*"frame-ancestors 'self'"\)/);
   assert.match(snippet, /res\.setHeader\("Content-Type",\s*"application\/pdf"\)/);
+});
+
+test('MCP fills the requested result count after duplicate resolution, not before it',async()=>{
+ const ids=Array.from({length:5},(_,i)=>`00000000-0000-4000-8000-${String(i+1).padStart(12,'0')}`);
+ const records=ids.map(id=>({...row,id}));let requested=0;
+ const candidates=[records[0],records[0],records[0],...records.slice(1)].map((r,i)=>({id:i,judgmentId:r.id,citation:r.citation}));
+ const search=handler('search_case_law',{...base,judgments:{},sql:()=>'',inArray:()=>'',judgmentSourceUrl,citationMatchesCourt,assessJudgmentIdentity,judgmentPdfUrl,extractSubstantiveSummary,
+ db:{select:()=>({from:()=>({where:async()=>records})})},retrieveLegalCaseLaw:async(options:any)=>{requested=options.limit;return {rows:candidates};}});
+ const result=(await search({query:'bail',limit:5,includeUnverified:false})).structuredContent;
+ assert.equal(requested,15);assert.equal(result.judgments.length,5);assert.equal(new Set(result.judgments.map((r:any)=>r.id)).size,5);
 });

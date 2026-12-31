@@ -448,6 +448,7 @@ export const JudgmentReader: React.FC<JudgmentReaderProps> = ({
                 <PrecedentGraph
                   identityVerified={judgment.textIntegrity === "own"}
                   currentCitation={judgment.citation}
+                  currentJudgmentId={judgment.id}
                   currentTitle={judgment.title}
                   citationsMade={edges.made}
                   citationsReceived={edges.received}

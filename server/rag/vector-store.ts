@@ -147,7 +147,12 @@ export async function ensureRagSchema(): Promise<void> {
   if (!dbAvailable || !pool) return;
   if (schemaEnsured) return;
 
-  schemaEnsured = true;
+  // Production migrations own DDL; an existing corpus must work for the app role.
+  const ready = await pool.query(`SELECT to_regclass('rag_documents') IS NOT NULL
+    AND to_regclass('rag_chunks') IS NOT NULL AND EXISTS (
+      SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('rag_chunks')
+        AND attname='parent_chunk_id' AND NOT attisdropped) AS ready`);
+  if (ready.rows[0]?.ready === true) { schemaEnsured = true; return; }
   await pool.query("CREATE EXTENSION IF NOT EXISTS vector");
 
   await pool.query(`
@@ -189,6 +194,7 @@ export async function ensureRagSchema(): Promise<void> {
 
   // Add parent_chunk_id column for Parent-Child relationships
   await pool.query("ALTER TABLE rag_chunks ADD COLUMN IF NOT EXISTS parent_chunk_id BIGINT NULL REFERENCES rag_chunks(id) ON DELETE CASCADE");
+  schemaEnsured = true;
 
   // Note: Indexes idx_rag_chunks_v2_parent, idx_rag_chunks_v2_user_doc, idx_rag_chunks_v2_tsv
   // already exist from the Voyage migration and cover these columns.

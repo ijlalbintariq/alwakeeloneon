@@ -267,7 +267,7 @@ export async function retrieveLegalCaseLaw(opts: LegalRetrievalOptions): Promise
   intent.needsStatutes = false;
   intent.needsAdminDocs = false;
 
-  const retrieval = await runRetrieval(intent, opts.userId || "", { caseLaw: Math.max(limit, 10) });
+  const retrieval = await runRetrieval(intent, opts.userId || "", { caseLaw: Math.min(25, Math.max(limit * 3, 15)) });
   if (retrieval.diagnostics.caseLawRelevance === "unavailable") throw new LegalRetrievalError("CASE_RELEVANCE_UNAVAILABLE", "Case relevance review is temporarily unavailable. Please retry.", 503);
   const rows = retrieval.caseLaw.slice(0, limit).map((c) => c.row);
   const topicsDetected = (intent.topics || []).map((t: any) => String(t.label || t.id || ""));

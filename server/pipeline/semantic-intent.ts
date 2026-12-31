@@ -18,8 +18,11 @@ export function applySemanticIntent(intent: QueryIntent, research: StructuredLeg
   intent.statuteRef = undefined;
   intent.type = research.requestType === "citation-lookup" ? "case-law" : research.requestType;
   intent.topics = topics.slice(0, 3);
-  intent.normalized = research.retrievalQuery.toLowerCase().replace(/\s+/g, " ").trim();
-  intent.expandedTerms = [...new Set([research.retrievalQuery, ...research.issues].join(" ").toLowerCase().split(/\s+/))];
+  // Keep names supplied by the user when the semantic rewrite omits them.
+  const entities = research.entities.filter(entity => intent.raw.toLowerCase().includes(entity.toLowerCase()));
+  const namedRequest = /\s(?:vs?\.?|versus)\s/i.test(intent.raw) ? intent.raw : "";
+  intent.normalized = [namedRequest, ...entities, research.retrievalQuery].filter(Boolean).join(" ").toLowerCase().replace(/\s+/g, " ").trim();
+  intent.expandedTerms = [...new Set([intent.normalized, ...research.issues].join(" ").toLowerCase().split(/\s+/))];
   intent.expandedQuery = intent.expandedTerms.join(" ");
   intent.needsCaseLaw = mode !== "contract-drafting" && intent.type !== "statute";
   intent.needsStatutes = mode !== "case-search";

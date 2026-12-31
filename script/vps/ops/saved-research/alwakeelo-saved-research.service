@@ -1,0 +1,7 @@
+[Unit]
+Description=Mirror existing saved AI outputs without generation
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/alwakeelo/url-recovery-job/sync.py
+UMask=0077

@@ -474,7 +474,10 @@ async function fetchCaseLaw(intent: QueryIntent, userId: string, limit: number, 
 
   const judgmentKeywordPromise = withTimeout(
     (process.env.RAG_EMBEDDING_PROVIDER === "bge-m3"
-      ? storage.searchJudgmentsCatalog({ query: judgmentSearchQuery, limit: limit * 5 })
+      ? Promise.all([
+          storage.searchJudgmentsCatalog({ query: intent.raw, limit: limit * 3 }),
+          storage.searchJudgmentsCatalog({ query: judgmentSearchQuery, limit: limit * 3 }),
+        ]).then(groups => groups.flat())
       : storage.searchJudgmentsByKeywords(judgmentSearchQuery, limit * 5)).catch(() => [] as CaseLaw[]),
     CASELAW_TIMEOUT_MS,
     [] as CaseLaw[],
@@ -731,6 +734,13 @@ async function fetchCaseLaw(intent: QueryIntent, userId: string, limit: number, 
   }
 
   // Apply a floor to not over-filter judgment-sourced rows which are already verified
+  const namedParty = intent.raw.match(/^(.{3,80}?)\s+(?:vs?\.?|versus)\s+/i)?.[1].toLowerCase().trim();
+  const namedOrder = new Map<string, number>();
+  for (const row of judgmentRaw) {
+    if (namedParty && String(row.title || "").toLowerCase().includes(namedParty) && !namedOrder.has(row.citation)) {
+      namedOrder.set(row.citation, namedOrder.size);
+    }
+  }
   const scored = withCitation
     .map((row) => {
       const citKey = normalizeCitationKey(String(row.citation || ""));
@@ -745,7 +755,10 @@ async function fetchCaseLaw(intent: QueryIntent, userId: string, limit: number, 
       return { row, relevanceScore: adjustedScore };
     })
     .filter((item) => item.relevanceScore >= rawMinScore)
-    .sort((a, b) => b.relevanceScore - a.relevanceScore);
+    .sort((a, b) => {
+      const left = namedOrder.get(a.row.citation) ?? Infinity, right = namedOrder.get(b.row.citation) ?? Infinity;
+      return left !== right ? left - right : b.relevanceScore - a.relevanceScore;
+    });
 
   let topCandidates = scored.slice(0, Math.max(30, limit));
 

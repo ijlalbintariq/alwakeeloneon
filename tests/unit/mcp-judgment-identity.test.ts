@@ -236,3 +236,9 @@ test("printed captions recover wrapped party names without attributing unrelated
   assert.equal(assessJudgmentIdentity(record).textIntegrity, "own");
   assert.notEqual(assessJudgmentIdentity({ ...record, title: "Another Person vs The State" }).textIntegrity, "own");
 });
+
+test('known source OCR errors are disclosed without inventing corrected chart figures',()=>{
+ const source=prepareJudgmentDetail({...detail,id:'f425a40b-dcf5-5d71-bae3-98894c9858fd'},{opening:valid.opening,textStatus:'own'});
+ assert.equal(source.textIntegrity,'own');assert.equal(source.fullText,valid.opening);
+ assert.match(source.textWarning||'',/charts.*OCR errors/);assert.match(source.textWarning||'',/not an original scan/);
+});
