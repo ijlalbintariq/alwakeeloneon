@@ -23,6 +23,9 @@ for(const item of candidates.rows){
  const digest=hash(record.full_text);
  const revision=hash(JSON.stringify({id:record.id,title:record.title,citation:record.citation,court:record.court,decision_date:record.decision_date,pdf_url:record.pdf_url,body:digest}));
  if(previous[item.id]===revision)continue;
+ // A changed source must not leave an older not-yet-signed bundle advertised
+ // while its replacement is awaiting identity checks or fresh local vectors.
+ console.log(JSON.stringify({withdraw:item.id}));
  if(!(await getIndexableJudgmentIds([item.id])).has(item.id)){console.log(JSON.stringify({withdraw:item.id}));continue;}
  const result=await pool.query(`SELECT DISTINCT ON(chunk_index) chunk_index,chunk_text,embedding::text
  FROM rag_chunks WHERE user_id='global-admin-judgments' AND metadata->>'judgmentId'=$1
