@@ -7,7 +7,8 @@ const candidates=await pool.query(`SELECT j.id,j.updated_at,coalesce(i.archive_p
  FROM judgments j LEFT JOIN saved_report_imports i ON i.judgment_id=j.id
  WHERE j.is_active AND j.text_status='own' AND j.canonical_judgment_id IS NULL
  AND ((i.judgment_id IS NOT NULL AND i.indexed_at IS NOT NULL) OR EXISTS(SELECT 1 FROM oracle_delivery d WHERE d.judgment_id=j.id
- AND NOT EXISTS(SELECT 1 FROM oracle_source_holds h WHERE h.sha=d.sha AND h.version>=d.version)))
+ AND NOT EXISTS(SELECT 1 FROM oracle_source_holds h WHERE h.sha=d.sha AND h.version>=d.version))
+ OR EXISTS(SELECT 1 FROM source_publication_outbox q WHERE q.judgment_id=j.id))
  ORDER BY (coalesce(i.archive_path,'') LIKE 'legacy-judgments/%') DESC,j.updated_at DESC,j.id`);
 // The host supplies already exported source hashes. Never trust that list to
 // bypass identity checks for a new or changed source.
@@ -20,7 +21,7 @@ for(const item of candidates.rows){
  decision_date::text,full_text,pdf_url FROM judgments WHERE id=$1`,[item.id]);
  const record=r.rows[0];if(!record?.full_text)continue;
  const digest=hash(record.full_text);
- const revision=hash(JSON.stringify({id:record.id,title:record.title,citation:record.citation,court:record.court,decision_date:record.decision_date,body:digest}));
+ const revision=hash(JSON.stringify({id:record.id,title:record.title,citation:record.citation,court:record.court,decision_date:record.decision_date,pdf_url:record.pdf_url,body:digest}));
  if(previous[item.id]===revision)continue;
  if(!(await getIndexableJudgmentIds([item.id])).has(item.id)){console.log(JSON.stringify({withdraw:item.id}));continue;}
  const result=await pool.query(`SELECT DISTINCT ON(chunk_index) chunk_index,chunk_text,embedding::text
