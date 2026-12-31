@@ -1,11 +1,11 @@
 http:
   routers:
-    aw-production-http:
+    http-0-scfdaa58imlxgnhubnkxfier-web:
       entryPoints: [http]
       rule: "Host(`alwakeelo.com`) || Host(`www.alwakeelo.com`)"
       middlewares: [aw-production-https]
       service: aw-production-app
-    aw-production-https:
+    https-0-scfdaa58imlxgnhubnkxfier-web:
       entryPoints: [https]
       rule: "Host(`alwakeelo.com`) || Host(`www.alwakeelo.com`)"
       middlewares: [aw-production-canonical, aw-production-compress]

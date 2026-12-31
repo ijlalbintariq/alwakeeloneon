@@ -11,7 +11,7 @@ const js = ts.transpileModule(`class Reader { ${method.getText(source)} }`, { co
 
 test("detail fetch selects one body and bounded citation headers while retaining identity checks", async () => {
   const projections: any[] = [], limits: number[] = [];
-  const root = { id: "root", fullText: "formatted body", hasFormattedText: true, isActive: true, citation: "citation", title: "Title", courtName: "Court" };
+  const root = { id: "root", fullText: "formatted body", hasFormattedText: true, isActive: true, citation: "citation", title: "Mehr Rehman vs The Justice of Peace (West), Islamabad, etc", courtName: "Court" };
   const made = Array.from({ length: 26 }, (_, i) => ({ id: i, linkedJudgmentId: `made-${i}`, citationText: "citation" }));
   const received = Array.from({ length: 26 }, (_, i) => ({ id: i, linkedJudgmentId: `received-${i}`, citationText: "citation" }));
   const links = [...made, ...received].map((link, i) => ({ id: link.linkedJudgmentId, isActive: true, title: "Linked", citation: "citation", court: "Court", opening: i === 0 ? "mismatched" : "matching", canonicalJudgmentId: i === 1 ? "other" : null }));
@@ -28,11 +28,13 @@ test("detail fetch selects one body and bounded citation headers while retaining
   const tag = (parts: TemplateStringsArray, ...values: any[]) => parts.reduce((text, part, i) => text + part + (values[i] ?? ""), "");
   let checked = 0;
   const deps = { db, judgments: table("judgments"), lawJournals: table("journals"), courtsRef: table("courts"), citationLinks: table("links"), sql: tag,
-    eq: () => null, inArray: (_column: unknown, ids: string[]) => { linkedFilter = ids; return null; }, desc: () => null, cleanCaseTitle: (s: string) => s,
+    eq: () => null, inArray: (_column: unknown, ids: string[]) => { linkedFilter = ids; return null; }, desc: () => null, cleanCaseTitle: () => { throw new Error("Party names must not be trimmed before verification"); },
+    loadPendingCitationMentions: async () => ({ mentions: [], total: 0 }),
     assessJudgmentIdentity: (row: any) => { checked++; return { textIntegrity: row.opening === "matching" ? "own" : "mislabeled" }; },
     citationCanLinkDirectly: () => true, citationIdentifiesJudgment: () => true };
   const reader = new Function(...Object.keys(deps), `${js};return new Reader()`)(...Object.values(deps));
   const result = await reader.loadJudgmentDetail("root", true);
+  assert.equal(result.title, root.title);
   assert.equal(projections[0].formattedText, undefined);
   assert.match(projections[0].fullText, /coalesce\(nullif\(judgments.formattedText/);
   assert.deepEqual(limits, [1, 26, 26]);

@@ -3453,7 +3453,8 @@ export class DatabaseStorage implements IStorage {
       journalCode: row.journalCode,
       journalName: row.journalName,
       citation: row.citation,
-      title: cleanCaseTitle(row.title),
+      // Preserve party names for the source identity check (e.g. Justice of Peace).
+      title: row.title,
       petitioner: row.petitioner,
       respondent: row.respondent,
       bench: row.bench || null,
