@@ -1651,11 +1651,13 @@ export class DatabaseStorage implements IStorage {
     // took 20 arbitrary rows with ILIKE '%3%' and then fell back to rows[0], so
     // "section 3 PPC" came back as some amendment ordinance's section 3, or as
     // section 302.
-    const cleanSection = sql`regexp_replace(lower(${statutes.section}), '[^a-z0-9]', '', 'g')`;
+    const cleanSection = sql`regexp_replace(regexp_replace(lower(${statutes.section}), '^(section|article|sec|art)[ .]*', ''), '[^a-z0-9]', '', 'g')`;
+    const titleWords = shortTitle.toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 2 && !["the", "and", "code", "act", "ordinance"].includes(word));
+    if (!titleWords.length) return undefined;
     const rows = await db.select()
       .from(statutes)
       .where(and(
-        ilike(statutes.shortTitle, `%${shortTitle}%`),
+        ...titleWords.map(word => ilike(statutes.shortTitle, `%${word}%`)),
         sql`${cleanSection} ~ ${`^${cleanSec}[a-z]?$`}`,
       ))
       .orderBy(

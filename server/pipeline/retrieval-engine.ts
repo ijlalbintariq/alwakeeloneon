@@ -916,13 +916,13 @@ function cleanSection(secStr: string): string {
 // row's own title. Printing the ref name over an unrelated row is how PPC
 // section text came out labelled "Industrial Statistics Act 1942".
 function titleForRef(rowTitle: unknown, refFullName: string): string | undefined {
-  const words = (v: string) => new Set(v.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 3));
+  const words = (v: string) => new Set(v.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 3 && !["code", "ordinance"].includes(w)));
   if (/amend/i.test(String(rowTitle || "")) && !/amend/i.test(refFullName)) return undefined;
   const row = words(String(rowTitle || ""));
   const ref = [...words(refFullName)];
   if (ref.length === 0) return undefined;
   const shared = ref.filter((w) => row.has(w)).length;
-  return shared / ref.length >= 0.5 ? refFullName : undefined;
+  return shared === ref.length ? refFullName : undefined;
 }
 
 async function fetchStatutes(intent: QueryIntent, limit: number): Promise<RetrievedStatute[]> {
@@ -959,6 +959,7 @@ async function fetchStatutes(intent: QueryIntent, limit: number): Promise<Retrie
 
     const cleanUserSection = cleanSection(sectionOrArticle);
     const matched = directRows.filter((r: any) => {
+      if (!titleForRef(r.shortTitle, fullName)) return false;
       const dbSecClean = cleanSection(String(r.section || ""));
       return dbSecClean === cleanUserSection || new RegExp(`^${cleanUserSection}[a-z]$`).test(dbSecClean);
     });
@@ -978,15 +979,7 @@ async function fetchStatutes(intent: QueryIntent, limit: number): Promise<Retrie
         statuteDocumentTitle: titleForRef(s.shortTitle, fullName),
       } as RetrievedStatute));
     }
-    const fallback = directRows.slice(0, limit).map((s: any) => ({
-      shortTitle: String(s.shortTitle || ""),
-      section: String(s.section || ""),
-      description: String(s.description || ""),
-      punishment: String(s.punishment || ""),
-      relevanceScore: 80,
-      statuteDocumentTitle: titleForRef(s.shortTitle, fullName),
-    } as RetrievedStatute));
-    if (fallback.length > 0) return fallback;
+    return [];
   }
 
   // ── PRIMARY: Semantic Vector Search (88K embeddings) ─────────────────────
