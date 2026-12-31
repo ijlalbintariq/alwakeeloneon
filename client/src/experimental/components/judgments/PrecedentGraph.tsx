@@ -32,7 +32,6 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { PrecedentCitationItem } from "./OverruledAlertBanner";
 import { generateAndDownloadCourtPdf } from "@/experimental/lib/judgmentPdfGenerator";
-import { SavedResearchPanel } from "./SavedResearchPanel";
 
 interface PrecedentGraphProps {
   currentCitation: string;
@@ -778,7 +777,6 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
             </div>
           </div>
 
-          <SavedResearchPanel judgmentId={selectedNode?.linkedJudgmentId || currentJudgmentId} />
           {/* Selected Node Details Flyout */}
           {selectedNode && (
             <div className="p-4 rounded-2xl bg-white dark:bg-[#131E2E] border border-[#E2E8F0] dark:border-[#1E2D44] shadow-xs space-y-3 animate-in fade-in slide-in-from-top-2">
