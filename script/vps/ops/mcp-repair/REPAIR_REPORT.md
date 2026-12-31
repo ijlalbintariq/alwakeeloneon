@@ -43,3 +43,11 @@ Automatic approval review rejected granting these drafts to the public shared MC
 - Real shared MCP graph returned 7 incoming cases and 2 collapsed; source warning present. Public paid-draft access remained denied.
 - Final checks use exact citations/sections and existing saved outputs only; no further paid generation/audit run was started after the user's limited-quota instruction.
 - Live visual browser verification unavailable in this chat; React DOM regression and production bundle checks passed. Refresh the app after deployment; reconnect Claude if its old MCP session expires during restart.
+
+## Final deployed receipts
+
+Web runtime: `8a5778cc237f8db6742a5490a829ed588ac46682` (later source commit contains documentation only). Health passed; Coolify configurationPending=false. Shared MCP source: Installer `70dab7a`.
+
+Final real account MCP: Ghulam exact lookup 77ms; Asmat 29ms; graph100ms (9 records /7 cases /2 collapsed, saved note+audit proposal); CrPC49771ms returns **only original provision4031**; full judgment60ms returns saved bulk draft and explicit OCR/generated-PDF warning. No paid inference in this check. Public shared MCP independently verified original CrPC4031 and the7-case graph.
+
+Final sanitized account evidence: `mcp-account-verification-final.json`. Temporary test credential copies were removed; the user's original key was not changed. SQLite worker ledgers remain summary25.585051828 and audit5.032149993. The public role still has no read grant on the paid-output tables.
