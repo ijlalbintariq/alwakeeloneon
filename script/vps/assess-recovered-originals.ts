@@ -14,9 +14,9 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
   const extracted = legacyCourtDocument(row.full_text || '');
   if (extracted) {
     const heading = readJudgmentHeader(extracted.body);
-    const assessment = assessJudgmentIdentity({ citation: '', title: heading.title || '', court: heading.court || '',
+    const assessment = assessJudgmentIdentity({ citation: '', title: heading.title || '', court: row.court || '',
       opening: extracted.body, textStatus: 'own' });
-    native = { header: heading, identity: assessment, archiveIdentity: assessArchiveIdentity({citation:'',title:heading.title||'',court:heading.court||'',opening:extracted.body,textStatus:'own'}), offset: extracted.offset, decisionDate: courtDecisionDate(extracted.body) };
+    native = { header: heading, court: row.court, identity: assessment, archiveIdentity: assessArchiveIdentity({citation:'',title:heading.title||'',court:row.court||'',opening:extracted.body,textStatus:'own'}), offset: extracted.offset, decisionDate: courtDecisionDate(extracted.body) };
   }
   console.log(JSON.stringify({ id: row.id, identity, archiveIdentity: assessArchiveIdentity({citation:row.citation||'',title:row.title||'',court:row.court||'',opening:row.full_text||'',textStatus:'own'}), header, parsed, native, verifiedReports: identity.textIntegrity==='own' ? verifiedReportedCitations({citation:row.citation||'',title:row.title||'',court:row.court||'',opening:row.full_text||'',textStatus:'own'}) : [] }));
 }

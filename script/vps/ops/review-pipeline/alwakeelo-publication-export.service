@@ -1,0 +1,17 @@
+[Unit]
+Description=Export verified public originals and local vectors for Desktop signing
+After=docker.service network-online.target
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/alwakeelo
+ExecStart=/usr/bin/python3 /opt/alwakeelo/export-publication-bundles.py
+TimeoutStartSec=15min
+Nice=15
+MemoryMax=512M
+CPUQuota=50%
+UMask=0022
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/alwakeelo/desktop-mirror/public/vps-publications /opt/alwakeelo/url-recovery-job
+NoNewPrivileges=true

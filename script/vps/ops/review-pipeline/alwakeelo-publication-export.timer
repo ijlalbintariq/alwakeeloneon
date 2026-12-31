@@ -1,0 +1,7 @@
+[Unit]
+Description=Export newly indexed public legal sources continuously
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+[Install]
+WantedBy=timers.target
