@@ -1,4 +1,10 @@
 /** Literal issue/stage checks supplement semantic similarity, never prove a holding. */
+export function matchesFocusedIssue(query:string,evidence:string):boolean {
+ const cheque=/\bcheques?\b|\b489\s*-?\s*f\b/i;
+ const security=/\b(?:securit(?:y|ies)|guarantee(?:s|d)?|collateral)\b/i;
+ return !cheque.test(query)||!security.test(query)||(cheque.test(evidence)&&security.test(evidence));
+}
+
 export function matchesBailIssue(query:string,evidence:string):boolean {
  query=query.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g,'-');
  evidence=evidence.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g,'-');
@@ -28,6 +34,7 @@ export function rankSourceCandidates<T extends {title?: string|null;summary?: st
   return (exact?100:0)+(compact(query).length>4&&title.includes(compact(query))?10:0)+(nameMatch?20:0)+subject*4+(nameMatch?Math.log1p(Math.max(0,Number(row.authorityScore)||0))/20:0);
  };
  return rows.filter(row=>{
+  if(!matchesFocusedIssue(query,row.summary||row.passage||''))return false;
   if(!matchesBailIssue(query,row.summary||row.passage||''))return false;
   if(!names.length)return true;
   const titleWords=words(row.title||''),body=words((row.title||'')+' '+(row.summary||row.passage||'')).join(' ');

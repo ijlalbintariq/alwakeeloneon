@@ -18,6 +18,17 @@ const question = "Find judgments allowing a writ against a Family Court maintena
 const research = () => parseSemanticResearch({primaryTopic:"family",topics:["family","constitutional"],requestType:"case-law",
   retrievalQuery:"family court maintenance decree husband means evidence writ",domains:["family law"],issues:["maintenance financial means"],confidence:0.95});
 const outcome={outcomeMatches:true,outcomeEvidence:"The writ is allowed for want of evidence of financial means."};
+test('confidence threshold cannot rescue invented quotes or the wrong cheque issue',async()=>{
+ process.env.OPENROUTER_API_KEY='test-only';const client=getClient(),original=client.chat.completions.create;
+ const evidence='A guarantee-cum-security cheque raises further inquiry; post-arrest bail was granted.';
+ const generic='Post-arrest bail was granted after investigation.';
+ const rows=Array.from({length:5},(_,index)=>({title:'QA '+index,summary:evidence+' '+generic}));
+ try{
+  client.chat.completions.create=(async()=>({choices:[{message:{content:JSON.stringify({decisions:rows.map((_,index)=>({index,relevant:true,confidence:[0.69,0.7,0.99,0.99,0.95][index],evidence:index===2?'Invented security cheque reasoning.':index===3?generic:evidence}))})}}]})) as any;
+  const result=await reviewCaseRelevance(classifyQueryIntent('security cheque post-arrest bail further inquiry'),rows);
+  assert.equal(result.status,'checked');assert.deepEqual(result.rows,[rows[1],rows[4]]);
+ }finally{client.chat.completions.create=original;}
+});
 const family = {sourceDisposition:outcome.outcomeEvidence,citation:"2023 CLC 1234",title:"A vs B",court:"High Court",summary:"Family Court maintenance decree: evidence of the husband's financial means."};
 test('an explicitly requested outcome needs its own source-matched disposition evidence',async()=>{
  process.env.OPENROUTER_API_KEY='test-only';

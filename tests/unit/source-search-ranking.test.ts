@@ -1,6 +1,13 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {matchesBailIssue,rankSourceCandidates} from '../../server/source-search-ranking';
 import {verifiedJudgmentTitle,prepareJudgmentDetail} from '../../server/citation-verify';
+test('security-cheque searches withhold generic bail and compromise cases before the result cap',()=>{
+ const generic={title:'QA generic bail',summary:'Post-arrest bail under 489-F was granted on further inquiry.'};
+ const compromise={title:'QA compromise',summary:'A dishonoured cheque compromise was accepted; post-arrest bail granted.'};
+ const security={title:'QA security cheque',summary:'Post-arrest bail: a guarantee-cum-security cheque raised further inquiry under 489-F.'};
+ assert.deepEqual(rankSourceCandidates([generic,compromise,security],'PPC 489-F dishonoured security cheque post-arrest bail further inquiry'),[security]);
+ assert.equal(rankSourceCandidates([generic],'cheque post-arrest bail')[0],generic);
+});
 test('party and subject matches outrank incidental citations and unrelated domains',()=>{
  const target={title:'Ghulam Murtaza vs The State',summary:'Control of narcotic substances. Sentencing standards by drug quantity.',authorityScore:300};
  const rent={title:'Landlord vs Tenant',summary:'A rent appeal citing Ghulam Murtaza vs The State.'};
