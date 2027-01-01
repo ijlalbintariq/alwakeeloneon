@@ -9,7 +9,12 @@ sid=(root/'service.id').read_text().strip()
 service=pathlib.Path('/data/coolify/services')/sid
 compose_path=service/'docker-compose.yml'
 original=compose_path.read_text()
-compose=json.loads(original)
+try:
+    compose=json.loads(original)
+except json.JSONDecodeError:
+    import yaml
+    compose=yaml.safe_load(original)
+assert isinstance(compose,dict) and 'web' in compose.get('services',{})
 backup=root/'cutover'/('pinned-release-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
 backup.mkdir(mode=0o700)
 (backup/'docker-compose.json').write_text(original)
