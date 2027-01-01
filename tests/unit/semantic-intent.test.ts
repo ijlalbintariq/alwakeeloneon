@@ -17,7 +17,20 @@ import { getClient } from "../../server/openrouter-ai";
 const question = "Find judgments allowing a writ against a Family Court maintenance decree because the husband's financial means were not proved";
 const research = () => parseSemanticResearch({primaryTopic:"family",topics:["family","constitutional"],requestType:"case-law",
   retrievalQuery:"family court maintenance decree husband means evidence writ",domains:["family law"],issues:["maintenance financial means"],confidence:0.95});
-const family = {citation:"2023 CLC 1234",title:"A vs B",court:"High Court",summary:"Family Court maintenance decree: evidence of the husband's financial means."};
+const outcome={outcomeMatches:true,outcomeEvidence:"The writ is allowed for want of evidence of financial means."};
+const family = {sourceDisposition:outcome.outcomeEvidence,citation:"2023 CLC 1234",title:"A vs B",court:"High Court",summary:"Family Court maintenance decree: evidence of the husband's financial means."};
+test('an explicitly requested outcome needs its own source-matched disposition evidence',async()=>{
+ process.env.OPENROUTER_API_KEY='test-only';
+ const client=getClient(),original=client.chat.completions.create;
+ const intent=classifyQueryIntent(question);
+ try{
+  for(const patch of [{},{outcomeMatches:false,outcomeEvidence:outcome.outcomeEvidence},{outcomeMatches:true,outcomeEvidence:'A fabricated order allowing the writ.'},outcome]){
+   client.chat.completions.create=(async()=>({choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,confidence:0.99,evidence:family.summary,...patch}]})}}]})) as any;
+   const result=await reviewCaseRelevance(intent,[family]);
+   assert.equal(result.status,'checked');assert.equal(result.rows.length,patch===outcome?1:0);
+  }
+ }finally{client.chat.completions.create=original;}
+});
 const tax = {citation:"2020 PTD 500",title:"Taxpayer vs Commissioner",court:"High Court",summary:"Income Tax Ordinance tax assessment of income. Writ against FBR assessment dismissed."};
 
 test('Urdu and unlisted subjects reach quote-backed review without English keyword topics',async()=>{
@@ -27,7 +40,7 @@ test('Urdu and unlisted subjects reach quote-backed review without English keywo
  try{
   client.chat.completions.create=(async(params:any)=>{
    calls++;assert.match(params.messages[1].content,/ضمانت/);
-   return {choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,confidence:0.95,evidence:bail.summary}]})}}]};
+   return {choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,...outcome,confidence:0.95,evidence:bail.summary}]})}}]};
   }) as any;
   const intent=classifyQueryIntent('ضمانت قبل از گرفتاری بدنیتی');
   const result=await reviewCaseRelevance(intent,[bail]);
@@ -90,7 +103,7 @@ test("tool context uses issue-specific review, preserves reviewed pipeline hits 
   try {
     client.chat.completions.create=(async()=>({choices:[{message:{content:JSON.stringify({decisions:[
       {index:0,relevant:false,confidence:0.99,reason:"Tax assessment"},
-      {index:1,relevant:true,confidence:0.99,evidence:family.summary}]})}}]})) as any;
+      {index:1,relevant:true,...outcome,confidence:0.99,evidence:family.summary}]})}}]})) as any;
     const intent=classifyQueryIntent(question);applySemanticIntent(intent,research());
     const result=await filterToolResult({verifiedHits:[tax,family],verifiedCitations:[tax.citation,family.citation],verifiedTitles:[],foundCount:2,contextString:"stale tax context"},intent,[family]);
     assert.deepEqual(result.verifiedCitations,[family.citation]);assert.equal(result.foundCount,1);
@@ -186,7 +199,7 @@ test("relevance review selects only original records and rejects unrelated cases
       assert.match(params.messages[0].content,/unrelated khula/);
       return {choices:[{message:{content:JSON.stringify({decisions:[
         {index:0,relevant:false,confidence:0.99,reason:"Different family remedy"},
-        {index:1,relevant:true,confidence:0.95,evidence:unusual.summary}]})}}]};
+        {index:1,relevant:true,...outcome,confidence:0.95,evidence:unusual.summary}]})}}]};
     }) as any;
     const intent=classifyQueryIntent(question);applySemanticIntent(intent,research());
     const result=await reviewCaseRelevance(intent,[khula,unusual]);
@@ -199,7 +212,7 @@ test("malformed, incomplete or unavailable relevance decisions fail closed witho
   const client=getClient();const original=client.chat.completions.create;
   const intent=classifyQueryIntent(question);applySemanticIntent(intent,research());
   try {
-    const good={index:0,relevant:true,confidence:0.95,reason:"Evidence"};
+    const good={index:0,relevant:true,...outcome,confidence:0.95,reason:"Evidence"};
     for(const value of [{decisions:[]},{decisions:[good,good]},{decisions:[{...good,index:2}]},{decisions:[{...good,confidence:2}]},"bad json"]) {
       client.chat.completions.create=(async()=>({choices:[{message:{content:typeof value==="string"?value:JSON.stringify(value)}}]})) as any;
       const result=await reviewCaseRelevance(intent,[family]);
@@ -262,7 +275,7 @@ test("relevance review allows responses slower than four seconds and uses source
   try {
     client.chat.completions.create=((params:any,options:any)=>new Promise((resolve,reject)=>{
       assert.match(params.messages[0].content,/omit prose explanations/);
-      const timer=setTimeout(()=>{options.signal.removeEventListener("abort",abort);resolve({choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,confidence:0.95,evidence:family.summary}]})}}]});},4100);
+      const timer=setTimeout(()=>{options.signal.removeEventListener("abort",abort);resolve({choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,...outcome,confidence:0.95,evidence:family.summary}]})}}]});},4100);
       function abort(){clearTimeout(timer);reject(new Error("Review timed out"));}
       options.signal.addEventListener("abort",abort,{once:true});
     })) as any;
@@ -291,7 +304,7 @@ test("positive relevance decisions without a genuine supporting passage are with
   const intent=classifyQueryIntent(question);applySemanticIntent(intent,research());
   try {
     for(const evidence of [undefined,"invented discussion of proving salary or bank statements","Family Court"]) {
-      client.chat.completions.create=(async()=>({choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,confidence:0.99,evidence}]})}}]})) as any;
+      client.chat.completions.create=(async()=>({choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,...outcome,confidence:0.99,evidence}]})}}]})) as any;
       const result=await reviewCaseRelevance(intent,[family]);
       assert.equal(result.status,"checked");assert.deepEqual(result.rows,[]);
     }
@@ -310,7 +323,7 @@ test("provider decisions omitting confidence withhold cases without turning a co
     }
     client.chat.completions.create=(async()=>({choices:[{message:{content:JSON.stringify({decisions:[
       {index:0,relevant:false,evidence:""},
-      {index:1,relevant:true,confidence:0.95,evidence:family.summary},
+      {index:1,relevant:true,...outcome,confidence:0.95,evidence:family.summary},
     ]})}}]})) as any;
     const mixed=await reviewCaseRelevance(intent,[tax,family]);
     assert.equal(mixed.status,"checked");assert.deepEqual(mixed.rows,[family]);
@@ -332,7 +345,7 @@ test('relevance review uses small complete batches and preserves candidate order
  try{
   client.chat.completions.create=(async(params:any)=>{
    const request=JSON.parse(params.messages[1].content);calls++;assert.ok(request.candidates.length<=5);
-   return {choices:[{message:{content:JSON.stringify({decisions:request.candidates.map((r:any)=>({index:r.index,relevant:true,confidence:0.95,evidence:r.summary}))})}}]};
+   return {choices:[{message:{content:JSON.stringify({decisions:request.candidates.map((r:any)=>({index:r.index,relevant:true,...outcome,confidence:0.95,evidence:r.summary}))})}}]};
   }) as any;
   const result=await reviewCaseRelevance(intent,rows);assert.equal(calls,3);assert.equal(result.status,'checked');assert.deepEqual(result.rows,rows);
  }finally{client.chat.completions.create=original;}
@@ -343,9 +356,9 @@ test('a genuine quote over 200 characters is bounded without failing the complet
  const intent=classifyQueryIntent(question);applySemanticIntent(intent,research());
  const row={...family,summary:family.summary+' '+ 'Evidence of salary and financial means was considered. '.repeat(6)};
  try{
-  client.chat.completions.create=(async()=>({choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,confidence:0.95,evidence:row.summary}]})}}]})) as any;
+  client.chat.completions.create=(async()=>({choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,...outcome,confidence:0.95,evidence:row.summary}]})}}]})) as any;
   const result=await reviewCaseRelevance(intent,[row]);assert.equal(result.status,'checked');assert.deepEqual(result.rows,[row]);
-  client.chat.completions.create=(async()=>({choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,confidence:0.95,evidence:'Fabricated text '.repeat(25)}]})}}]})) as any;
+  client.chat.completions.create=(async()=>({choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,...outcome,confidence:0.95,evidence:'Fabricated text '.repeat(25)}]})}}]})) as any;
   assert.deepEqual((await reviewCaseRelevance(intent,[row])).rows,[]);
  }finally{client.chat.completions.create=original;}
 });

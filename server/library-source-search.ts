@@ -18,7 +18,7 @@ export async function verifyLibrarySourceRows(rows: SourceRow[]): Promise<Source
     if (!ids.length) return [];
     const snippets=Object.fromEntries(ids.map(id=>[id,rows.filter(row=>idOf(row)===id).map(row=>String(row.summary||row.passage||'').slice(0,2400).replace(/^(?:\.\.\.|…)[ \t]*|[ \t]*(?:\.\.\.|…)$/g,''))]));
     const {rows:sources} = await pool.query(`SELECT j.id,citation_string AS citation,title,court_name_snapshot AS court,
-      left(full_text,16000) AS opening,text_status AS "textStatus",text_true_citation AS "textTrueCitation",passage.excerpt AS "sourceExcerpt"
+      left(full_text,16000) AS opening,right(full_text,2400) AS closing,text_status AS "textStatus",text_true_citation AS "textTrueCitation",passage.excerpt AS "sourceExcerpt"
       FROM judgments j LEFT JOIN LATERAL (
         SELECT value AS excerpt FROM jsonb_array_elements_text($2::jsonb->j.id::text)
         WHERE length(value)>=80 AND strpos(regexp_replace(j.full_text,'[[:space:]]+',' ','g'),regexp_replace(value,'[[:space:]]+',' ','g'))>0 LIMIT 1
@@ -32,7 +32,7 @@ export async function verifyLibrarySourceRows(rows: SourceRow[]): Promise<Source
       const canonical=groups.get(idOf(row))||idOf(row);
       if(seen.has(canonical))return [];
       if(source)seen.add(canonical);
-      return source ? [{...row,judgmentId:source.id,citation:source.citation || '',title:verifiedJudgmentTitle(source),summary:source.sourceExcerpt || extractSubstantiveSummary(source.opening).slice(0,2400),court:source.court,textIntegrity:'own',sourcePassageVerified:true}] : [];
+      return source ? [{...row,judgmentId:source.id,citation:source.citation || '',title:verifiedJudgmentTitle(source),summary:source.sourceExcerpt || extractSubstantiveSummary(source.opening).slice(0,2400),sourceDisposition:source.closing,court:source.court,textIntegrity:'own',sourcePassageVerified:true}] : [];
     });
 }
 

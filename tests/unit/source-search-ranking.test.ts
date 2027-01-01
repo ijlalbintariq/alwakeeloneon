@@ -7,6 +7,7 @@ test('party and subject matches outrank incidental citations and unrelated domai
  const other={title:'Ghulam Murtaza vs The State',summary:'A murder appeal discussing common intention.'};
  assert.equal(rankSourceCandidates([rent,other,target],'Ghulam Murtaza v The State narcotics sentencing')[0],target);
  assert.deepEqual(rankSourceCandidates([rent,other,target],'Ghulam Murtaza v The State narcotics sentencing'),[target]);
+ assert.deepEqual(rankSourceCandidates([rent,other,target],'What did Ghulam Murtaza v The State decide about narcotics sentencing?'),[target]);
  assert.deepEqual(rankSourceCandidates([{title:'Malik vs State',summary:'Bail allowed.'}],'Ali v State bail'),[]);
  assert.equal(rankSourceCandidates([other],'Ghulam Murtaza v The State')[0],other);
 });

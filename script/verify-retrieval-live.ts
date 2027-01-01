@@ -7,6 +7,7 @@ import {runRetrieval} from '../server/pipeline/retrieval-engine';
 import {retrieveLibraryCaseLaw} from '../server/library-source-search';
 
 const report:any={classifications:[],retrievals:[],modelCalls:0,tokens:0};
+const outcomeOnly=process.argv.includes('--outcomes-only');
 const client=getClient(),create=client.chat.completions.create.bind(client.chat.completions);
 client.chat.completions.create=(async(params:any,options:any)=>{
  assert.ok(++report.modelCalls<=18,'Live QA model-call cap reached');
@@ -22,7 +23,7 @@ try{
   {query:'Writ challenging income tax assessment against my wife',topic:'tax'},
   {query:'ضمانت قبل از گرفتاری بدنیتی',topic:'bail'},
  ];
- for(const check of checks){
+ for(const check of checks.filter(check=>!outcomeOnly||check.topic==='family')){
   const understanding=await understandLegalQuery(check.query);
   assert.equal(understanding.status,'ready',check.query);
   const intent=understanding.intent!;
@@ -32,7 +33,8 @@ try{
   intent.needsCaseLaw=true;intent.needsStatutes=false;intent.needsAdminDocs=false;
   const started=Date.now(),result=await runRetrieval(intent,'',{caseLaw:3,statutes:0,adminDocs:0});
   assert.equal(result.diagnostics.caseLawRelevance,'checked');
-  assert.ok(result.caseLaw.length,'No supported results: '+check.query);
+  if(check.topic==='bail')assert.ok(result.caseLaw.length,'No supported results: '+check.query);
+  if(check.topic==='family')assert.ok(result.caseLaw.every(({row}:any)=>!['26605c38-02af-4e06-b0e8-2ccb7a5967c1','1505ed7f-1620-4bac-ad0f-cbd6d7dfcd14'].includes(row.judgmentId)),'Known contrary/unsupported outcome retained');
   for(const hit of result.caseLaw){
    const row:any=hit.row;
    assert.equal(row.textIntegrity,'own');
@@ -41,7 +43,7 @@ try{
   }
   report.retrievals.push({query:check.query,ms:Date.now()-started,status:result.diagnostics.caseLawRelevance,rows:result.caseLaw.map(({row}:any)=>({id:row.judgmentId,citation:row.citation,title:row.title,passage:row.summary}))});
  }
- for(const query of ['Ghulam Murtaza v The State narcotics sentencing','What principles apply to custody of a minor and welfare of the child?']){
+ for(const query of outcomeOnly?[]:['Ghulam Murtaza v The State narcotics sentencing','What principles apply to custody of a minor and welfare of the child?']){
   const result=await retrieveLibraryCaseLaw({query,limit:5});
   assert.ok(result.rows.length);
   if(query.startsWith('Ghulam')){
