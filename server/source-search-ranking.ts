@@ -17,15 +17,21 @@ export function rankSourceCandidates<T extends {title?: string|null;summary?: st
  const words=(s:string)=>s.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
  const compact=(s:string)=>words(s).join('');
  const named=query.match(/^(.{3,100}?)\s+(?:vs?\.?|versus)\s+/i)?.[1];
- const ignored=new Set(['the','state','vs','versus','v','case','law','cases','what','when','which','can','for','and','with','from','this','that','under','please','find','search','of','in','on','to','is','are','a','an']);
+ const ignored=new Set(['the','state','vs','versus','v','case','law','cases','what','when','which','can','for','and','with','from','this','that','under','please','find','search','of','in','on','to','is','are','a','an','about','judgment','judgments','decision','decisions']);
  const names=words(named||'').filter(w=>!ignored.has(w));
  const subjects=words(query).filter(w=>w.length>3&&!ignored.has(w)&&!names.includes(w));
  const score=(row:T)=>{
   const title=compact(row.title||''),body=words((row.title||'')+' '+(row.summary||row.passage||'')).join(' ');
-  const nameMatch=names.length>0&&names.every(w=>title.includes(compact(w)));
+  const nameMatch=names.length>0&&names.every(w=>words(row.title||'').includes(w));
   const exact=compact(query).length>4&&title===compact(query);
   const subject=subjects.filter(w=>body.includes(w.replace(/(?:ing|es|s)$/,''))).length/Math.max(1,subjects.length);
   return (exact?100:0)+(compact(query).length>4&&title.includes(compact(query))?10:0)+(nameMatch?20:0)+subject*4+(nameMatch?Math.log1p(Math.max(0,Number(row.authorityScore)||0))/20:0);
  };
- return rows.filter(row=>matchesBailIssue(query,row.summary||row.passage||'')).map((row,index)=>({row,index,score:score(row)})).sort((a,b)=>b.score-a.score||a.index-b.index).map(x=>x.row);
+ return rows.filter(row=>{
+  if(!matchesBailIssue(query,row.summary||row.passage||''))return false;
+  if(!names.length)return true;
+  const titleWords=words(row.title||''),body=words((row.title||'')+' '+(row.summary||row.passage||'')).join(' ');
+  // A shared party name cannot substitute for the subject requested with that name.
+  return names.every(w=>titleWords.includes(w))&&subjects.every(w=>body.includes(w.replace(/(?:ing|es|s)$/,'')));
+ }).map((row,index)=>({row,index,score:score(row)})).sort((a,b)=>b.score-a.score||a.index-b.index).map(x=>x.row);
 }

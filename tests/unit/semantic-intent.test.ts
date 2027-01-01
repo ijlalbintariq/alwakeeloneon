@@ -19,6 +19,21 @@ const research = () => parseSemanticResearch({primaryTopic:"family",topics:["fam
   retrievalQuery:"family court maintenance decree husband means evidence writ",domains:["family law"],issues:["maintenance financial means"],confidence:0.95});
 const family = {citation:"2023 CLC 1234",title:"A vs B",court:"High Court",summary:"Family Court maintenance decree: evidence of the husband's financial means."};
 const tax = {citation:"2020 PTD 500",title:"Taxpayer vs Commissioner",court:"High Court",summary:"Income Tax Ordinance tax assessment of income. Writ against FBR assessment dismissed."};
+
+test('Urdu and unlisted subjects reach quote-backed review without English keyword topics',async()=>{
+ process.env.OPENROUTER_API_KEY='test-only';
+ const client=getClient(),original=client.chat.completions.create;let calls=0;
+ const bail={title:'QA bail fixture',citation:'QA only',summary:'Pre-arrest bail requires consideration of mala fide implication.'};
+ try{
+  client.chat.completions.create=(async(params:any)=>{
+   calls++;assert.match(params.messages[1].content,/ضمانت/);
+   return {choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,confidence:0.95,evidence:bail.summary}]})}}]};
+  }) as any;
+  const intent=classifyQueryIntent('ضمانت قبل از گرفتاری بدنیتی');
+  const result=await reviewCaseRelevance(intent,[bail]);
+  assert.equal(result.status,'checked');assert.equal(calls,1);
+ }finally{client.chat.completions.create=original;}
+});
 function compile(file:string,name:string,deps:Record<string,unknown>){
   const source=ts.createSourceFile(file,fs.readFileSync(file,"utf8"),ts.ScriptTarget.Latest,true);
   const fn=source.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name)!;

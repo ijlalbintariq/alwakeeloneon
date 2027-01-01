@@ -52,3 +52,13 @@ test('a court-qualified citation embedded in a named lookup keeps exact identity
  const r=await retrieveLibraryCaseLaw({query,limit:5},{catalog:async()=>[a],dense:async()=>{assert.fail('Exact referenced judgment must not use semantic neighbors');}});
  assert.deepEqual(r.rows,[a]);assert.equal(r.relevanceReviewStatus,'not-required');
 });
+
+test('a citation in a substantive question never bypasses relevance review',async()=>{
+ let called=false;
+ const result=await retrieveLibraryCaseLaw({query:'Explain bail under PLD 2021 Lahore 105 and later decisions',reviewRelevance:true},{
+  catalog:async()=>[a,b],dense:async()=>[],review:async(intent,rows)=>{
+   called=true;assert.notEqual(intent.type,'citation-lookup');return {rows:[],status:'checked'};
+  }
+ });
+ assert.equal(called,true);assert.deepEqual(result.rows,[]);
+});

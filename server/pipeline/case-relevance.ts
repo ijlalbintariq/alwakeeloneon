@@ -13,7 +13,6 @@ const decisionSchema = z.object({decisions:z.array(z.object({
 export async function reviewCaseRelevance<T extends {title?:string;summary?:string;citation?:string;court?:string}>(intent:QueryIntent, candidates:T[]):Promise<{rows:T[];status:"checked"|"unavailable"|"not-required"}> {
   if (!intent.needsCaseLaw || !candidates.length) return {rows:[],status:"not-required"};
   if (intent.type === "citation-lookup") return {rows:candidates,status:"not-required"};
-  if (!intent.topics.length) return {rows:[],status:"unavailable"};
   const bounded = candidates.slice(0,25);
   try {
     const reviewBatch = async (batch: T[]) => {

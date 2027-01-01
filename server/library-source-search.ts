@@ -7,6 +7,7 @@ import { embedTextLocal } from './rag/embedding-local';
 import { extractCitations, resolveJudgment, assessJudgmentIdentity, verifiedJudgmentTitle } from './citation-verify';
 import { judgments } from '../shared/schema';
 import type { CaseLaw } from '../shared/schema';
+import { equivalentCaseIds } from './precedent-case-groups';
 
 type SourceRow = { judgmentId?: string; id?: string | number; title?: string; citation?: string; [key: string]: any };
 const idOf = (row: SourceRow) => String(row.judgmentId || row.id || '');
@@ -24,8 +25,13 @@ export async function verifyLibrarySourceRows(rows: SourceRow[]): Promise<Source
       ) passage ON true
       WHERE j.id=ANY($1::uuid[]) AND is_active AND canonical_judgment_id IS NULL AND text_status='own'`,[ids,JSON.stringify(snippets)]);
     const current = new Map<string,any>(sources.filter((row: any)=>assessJudgmentIdentity(row).textIntegrity==='own').map((row: any)=>[row.id,row]));
+    const groups=equivalentCaseIds(ids.flatMap(id=>current.has(id)?[current.get(id)!]:[]));
+    const seen=new Set<string>();
     return rows.flatMap(row=>{
       const source = current.get(idOf(row));
+      const canonical=groups.get(idOf(row))||idOf(row);
+      if(seen.has(canonical))return [];
+      if(source)seen.add(canonical);
       return source ? [{...row,judgmentId:source.id,citation:source.citation || '',title:verifiedJudgmentTitle(source),summary:source.sourceExcerpt || extractSubstantiveSummary(source.opening).slice(0,2400),court:source.court,textIntegrity:'own',sourcePassageVerified:true}] : [];
     });
 }
@@ -95,6 +101,8 @@ export async function retrieveLibraryCaseLaw(opts: { query: string; limit?: numb
   for (const row of all) if (!allowed.has(idOf(row))) allowed.set(idOf(row),row);
   const ranked = mergeSourceRanks(lexical.filter(row=>allowed.has(idOf(row))).map(row=>allowed.get(idOf(row))!),vectors.filter(row=>allowed.has(idOf(row))).map(row=>allowed.get(idOf(row))!),query,Math.max(limit,25));
   const intent=classifyQueryIntent(query);intent.needsCaseLaw=true;
+  // Exact references returned above; a citation inside a question must still be reviewed.
+  if(intent.type==='citation-lookup')intent.type='case-law';
   const review=opts.reviewRelevance ? await (dependencies?.review||reviewCaseRelevance)(intent,ranked.slice(0,Math.min(25,Math.max(10,limit)))) : undefined;
   const reviewed=review?.status==='checked';
   return {rows:(reviewed?review.rows:ranked).slice(0,limit) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const,

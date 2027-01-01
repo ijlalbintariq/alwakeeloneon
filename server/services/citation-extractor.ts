@@ -53,7 +53,8 @@ export class CitationExtractor {
       const year = Number(yearRaw);
       const journalCode = String(journalRaw || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
       const page = Number(pageRaw);
-      const rawCitation = raw.replace(/\s+/g, " ").trim();
+      const rawCitation = (NEUTRAL_CODES as readonly string[]).includes(journalCode)
+        ? `${year} ${journalCode} ${page}` : raw.replace(/\s+/g, " ").trim();
       const dedupeKey = `${year}:${journalCode}:${page}:${citationCourtQualifier(rawCitation) || ""}:${citationSection(rawCitation) || ""}`;
       if (!year || !journalCode || !page || seen.has(dedupeKey)) return;
       seen.add(dedupeKey);

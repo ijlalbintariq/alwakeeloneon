@@ -6,6 +6,9 @@ test('party and subject matches outrank incidental citations and unrelated domai
  const rent={title:'Landlord vs Tenant',summary:'A rent appeal citing Ghulam Murtaza vs The State.'};
  const other={title:'Ghulam Murtaza vs The State',summary:'A murder appeal discussing common intention.'};
  assert.equal(rankSourceCandidates([rent,other,target],'Ghulam Murtaza v The State narcotics sentencing')[0],target);
+ assert.deepEqual(rankSourceCandidates([rent,other,target],'Ghulam Murtaza v The State narcotics sentencing'),[target]);
+ assert.deepEqual(rankSourceCandidates([{title:'Malik vs State',summary:'Bail allowed.'}],'Ali v State bail'),[]);
+ assert.equal(rankSourceCandidates([other],'Ghulam Murtaza v The State')[0],other);
 });
 test('verified source header supplies the case title without rewriting original text',()=>{
  const opening=`Court Name: Supreme Court of Pakistan\nTitle: RIAZ AHMAD vs THE STATE\nCase No.: Criminal Petitions Nos.271 and 272 of 2007\nDate of Judgment:2007-10-23\nReported As: 2009 SCMR 725\nResult: Pre-arrest bail refused\n\nJudgment\n${'The court considered pre-arrest bail. '.repeat(20)}`;
