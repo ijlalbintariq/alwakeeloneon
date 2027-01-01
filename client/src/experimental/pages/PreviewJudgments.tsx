@@ -676,11 +676,11 @@ export const PreviewJudgments: React.FC = () => {
                               {item.court}
                             </span>
                             <span className="font-mono font-bold text-xs bg-[#F8FAFC] dark:bg-[#0B131E] px-2.5 py-0.5 rounded-md border border-[#E2E8F0] dark:border-[#1E2D44] text-[#0F172A] dark:text-[#F8FAFC]">
-                              {item.citation}
+                              {item.citation || 'Unreported court document'}
                             </span>
                           </div>
                           <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-[#105B38] border border-emerald-200 dark:border-emerald-500/20 uppercase">
-                            Verified Citation
+                            {item.citation ? 'Library record' : 'Unreported'}
                           </span>
                         </div>
 

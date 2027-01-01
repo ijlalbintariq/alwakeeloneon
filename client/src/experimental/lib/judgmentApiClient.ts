@@ -379,18 +379,21 @@ export async function searchJudgments(
         if (itemsArray.length > 0) {
           itemsArray.forEach((ar: any) => {
             const rawCitation = String(ar.citation || "").trim();
-            if (!rawCitation) return;
+            const sourceId = String(ar.judgmentId || ar.id || '');
+            const sourceUuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(sourceId);
+            if (!rawCitation && !(sourceUuid && (ar.textIntegrity === 'own' || ar.verified === true))) return;
             const alreadyExists = results.some(
-              (r) => r.citation.toLowerCase() === rawCitation.toLowerCase()
+              (r) => sourceUuid ? r.judgmentId === sourceId :
+                r.citation.toLowerCase() === rawCitation.toLowerCase() && r.court === ar.court && r.title === ar.title
             );
             if (!alreadyExists) {
               results.push({
-                id: String(ar.id || `live-${ar.judgmentId || Date.now()}`),
-                judgmentId: String(ar.judgmentId || ar.id || ""),
+                id: sourceUuid ? sourceId : String(ar.id || `live-${ar.judgmentId || Date.now()}`),
+                judgmentId: sourceId,
                 citation: rawCitation,
                 court: ar.court || "Pakistani Court",
-                title: ar.title || "Reported Judgment",
-                summary: ar.summary || ar.headnotes || "Reported judgment record.",
+                title: ar.title || (rawCitation ? "Reported Judgment" : "Court document"),
+                summary: ar.summary || ar.headnotes || (rawCitation ? "Reported judgment record." : "Unreported court document."),
                 headnotes: ar.headnotes || ar.summary,
                 decisionDate: ar.decisionDate || null,
                 bench: ar.bench || null,

@@ -2305,7 +2305,7 @@ export class DatabaseStorage implements IStorage {
     const sortMode = options.sort === "latest" || options.sort === "most_cited" ? options.sort : "relevance";
 
     const parsedCitation = safeQuery ? parseCaseLawCitationParts(safeQuery) : null;
-    const yearRaw = Number.isInteger(Number(options.year)) ? Number(options.year) : parsedCitation?.year;
+    const yearRaw = Number.isInteger(Number(options.year)) ? Number(options.year) : parsedCitation?.year ?? (/^(?:19|20)\d{2}$/.test(safeQuery) ? Number(safeQuery) : undefined);
     const year = yearRaw && yearRaw >= 1900 && yearRaw <= 2200 ? yearRaw : null;
 
     const reportRaw = String(options.report || parsedCitation?.report || "").trim();
@@ -2350,11 +2350,13 @@ export class DatabaseStorage implements IStorage {
     const YEAR_RE = /^(18|19|20)\d{2}$/;
     const allTokens = safeQuery
       .toLowerCase()
-      .split(/[^a-z0-9\-]+/)
+      .split(/[^\p{L}\p{N}\-]+/u)
       .map((t) => t.replace(/^-+|-+$/g, ""))
       .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
 
     let queryTokens = [...new Set(allTokens)].slice(0, 6);
+    if (/^(?:19|20)\d{2}$/.test(safeQuery)) queryTokens = [];
+    if (safeQuery && !parsedCitation && !year && queryTokens.length === 0) return [];
     if (parsedCitation) {
       const stripParts = new Set([
         String(parsedCitation.year),

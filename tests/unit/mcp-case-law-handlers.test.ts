@@ -29,7 +29,7 @@ test("MCP search title, source link and detail remain bound to the same judgment
       assessJudgmentIdentity, citationMatchesCourt, judgmentPdfUrl, extractSubstantiveSummary,
       db: { select: () => ({ from: () => ({ where: async () => [record] }) }) },
       resolveJudgment: async () => record,
-      retrieveLegalCaseLaw: async () => ({ rows: [{ id: 123, judgmentId, citation: record.citation,
+      retrieveLibraryCaseLaw: async () => ({ rows: [{ id: 123, judgmentId, citation: record.citation,
         title: "WRONG INDEX TITLE", summary: "WRONG INDEX SUMMARY", sourceUrl: "https://example.test/wrong-case" }] }),
     });
     const result = (await search({ query: record.citation, limit: 5, includeUnverified: false })).structuredContent.judgments[0];
@@ -47,7 +47,7 @@ test("MCP search title, source link and detail remain bound to the same judgment
 });
 
 test("MCP search withholds mismatches and never uses index summaries", async () => {
-  const deps = { ...base, judgments: {}, sql: () => "", resolveJudgment: async () => row, judgmentSourceUrl: () => "link", assessJudgmentIdentity, citationMatchesCourt, judgmentPdfUrl, extractSubstantiveSummary, retrieveLegalCaseLaw: async () => ({ rows: [{ id: 1, citation: row.citation, summary: "WRONG INDEX SUMMARY" }] }) };
+  const deps = { ...base, judgments: {}, sql: () => "", resolveJudgment: async () => row, judgmentSourceUrl: () => "link", assessJudgmentIdentity, citationMatchesCourt, judgmentPdfUrl, extractSubstantiveSummary, retrieveLibraryCaseLaw: async () => ({ rows: [{ id: 1, citation: row.citation, summary: "WRONG INDEX SUMMARY" }] }) };
   const search = handler("search_case_law", deps);
   const good = (await search({ query: "test", limit: 5, includeUnverified: false })).structuredContent;
   assert.equal(good.judgments[0].verified, true);
@@ -124,7 +124,7 @@ test("MCP search and detail reject malformed captions and accept wrapped citatio
   for (const item of cases) {
     const opening = `Court Name: Supreme Court\nTitle: ${item.header}\nReported As: ${item.report}\nResult: disposed\n${"Stored judgment body. ".repeat(30)}`;
     const record = { ...row, id: "00000000-0000-4000-8000-000000000001", citation: item.citation, title: item.title, opening, fullText: opening };
-    const search = handler("search_case_law", { ...base, judgments: {}, sql: () => "", resolveJudgment: async () => record, judgmentSourceUrl: () => "link", assessJudgmentIdentity, citationMatchesCourt, judgmentPdfUrl, extractSubstantiveSummary, retrieveLegalCaseLaw: async () => ({ rows: [{ id: 1, citation: item.citation }] }) });
+    const search = handler("search_case_law", { ...base, judgments: {}, sql: () => "", resolveJudgment: async () => record, judgmentSourceUrl: () => "link", assessJudgmentIdentity, citationMatchesCourt, judgmentPdfUrl, extractSubstantiveSummary, retrieveLibraryCaseLaw: async () => ({ rows: [{ id: 1, citation: item.citation }] }) });
     const result = (await search({ query: item.citation, limit: 5, includeUnverified: false })).structuredContent;
     assert.equal(result.judgments.length, item.accepted ? 1 : 0);
     const get = handler("get_judgment", { ...base, storage: { getJudgmentDetail: async () => record }, protectJudgmentDetail: async () => prepareJudgmentDetail(record, record), judgmentSourceUrl: () => "link" });
@@ -137,7 +137,7 @@ test("MCP search and detail reject malformed captions and accept wrapped citatio
 
 test("MCP search never substitutes another court for an explicitly qualified query", async () => {
   const record = { ...row, citation: "1972 PLD 70", court: "High Court of Azad Jammu and Kashmir", opening: opening.replace("Supreme Court", "High Court of Azad Jammu and Kashmir").replace("2024 SCMR 1085", "PLD 1972 Azad J & K 70") };
-  const search = handler("search_case_law", { ...base, judgments: {}, sql: () => "", resolveJudgment: async () => record, judgmentSourceUrl: () => "link", assessJudgmentIdentity, citationMatchesCourt, judgmentPdfUrl, extractSubstantiveSummary, retrieveLegalCaseLaw: async () => ({ rows: [{ id: 1, citation: record.citation }] }) });
+  const search = handler("search_case_law", { ...base, judgments: {}, sql: () => "", resolveJudgment: async () => record, judgmentSourceUrl: () => "link", assessJudgmentIdentity, citationMatchesCourt, judgmentPdfUrl, extractSubstantiveSummary, retrieveLibraryCaseLaw: async () => ({ rows: [{ id: 1, citation: record.citation }] }) });
   assert.equal((await search({ query: "PLD 1972 SC 70", limit: 5, includeUnverified: true })).structuredContent.judgments.length, 0);
   assert.equal((await search({ query: "PLD 1972 Azad J & K 70", limit: 5, includeUnverified: false })).structuredContent.judgments[0].verified, true);
 });
@@ -236,7 +236,18 @@ test('MCP fills the requested result count after duplicate resolution, not befor
  const records=ids.map(id=>({...row,id}));let requested=0;
  const candidates=[records[0],records[0],records[0],...records.slice(1)].map((r,i)=>({id:i,judgmentId:r.id,citation:r.citation}));
  const search=handler('search_case_law',{...base,judgments:{},sql:()=>'',inArray:()=>'',judgmentSourceUrl,citationMatchesCourt,assessJudgmentIdentity,judgmentPdfUrl,extractSubstantiveSummary,
- db:{select:()=>({from:()=>({where:async()=>records})})},retrieveLegalCaseLaw:async(options:any)=>{requested=options.limit;return {rows:candidates};}});
+ db:{select:()=>({from:()=>({where:async()=>records})})},retrieveLibraryCaseLaw:async(options:any)=>{requested=options.limit;return {rows:candidates};}});
  const result=(await search({query:'bail',limit:5,includeUnverified:false})).structuredContent;
  assert.equal(requested,15);assert.equal(result.judgments.length,5);assert.equal(new Set(result.judgments.map((r:any)=>r.id)).size,5);
+});
+
+test('MCP returns a verified unreported judgment by UUID without inventing a citation',async()=>{
+ const record={id:'00000000-0000-4000-8000-000000000001',citation:'',title:'Ahmad Khan vs The State',court:'Supreme Court of Pakistan',textStatus:'own',
+ opening:`Court Name: Supreme Court of Pakistan\nTitle: Ahmad Khan vs The State\nCase No.: Civil Appeal No. 12 of 2024\nDate of Judgment: 2024-06-06\nJUDGMENT\n${'The court considered the original record. '.repeat(25)}`};
+ const search=handler('search_case_law',{...base,judgments:{},sql:()=>'',inArray:()=>'',judgmentSourceUrl,citationMatchesCourt,assessJudgmentIdentity,judgmentPdfUrl,extractSubstantiveSummary,
+ db:{select:()=>({from:()=>({where:async()=>[record]})})},retrieveLibraryCaseLaw:async()=>({rows:[{judgmentId:record.id,citation:''}]}),
+ resolveJudgment:async()=>{assert.fail('An unreported UUID must not use a citation lookup');}});
+ const result=(await search({query:'Ahmad Khan',limit:5,includeUnverified:false})).structuredContent;
+ assert.equal(result.relevanceReviewed,false);assert.equal(result.judgments.length,1);
+ assert.equal(result.judgments[0].id,record.id);assert.equal(result.judgments[0].citation,'');assert.equal(result.judgments[0].verified,true);
 });

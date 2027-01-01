@@ -303,12 +303,12 @@ async function resolveSemanticEmbedder(): Promise<SemanticEmbedder | null> {
 
 // ─── Public API ───────────────────────────────────────────────────────────────
 
-async function embedBge(texts: string[], dim: number): Promise<number[][]> {
+async function embedBge(texts: string[], dim: number, timeoutMs = 60000): Promise<number[][]> {
   if (dim!==1024) throw new Error("BGE-M3 requires 1024 dimensions");
   const vectors:number[][]=[];
   for(let i=0;i<texts.length;i+=16){
     const batch=texts.slice(i,i+16);
-    const r=await fetch("http://encoder:8080/embed",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({texts:batch}),signal:AbortSignal.timeout(60000)});
+    const r=await fetch("http://encoder:8080/embed",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({texts:batch}),signal:AbortSignal.timeout(timeoutMs)});
     if(!r.ok)throw new Error("VPS encoder unavailable: "+r.status);
     const rows=await r.json() as number[][];
     if(!Array.isArray(rows)||rows.length!==batch.length||rows.some(v=>!Array.isArray(v)||v.length!==1024||!v.every(Number.isFinite)))throw new Error("Invalid BGE-M3 response");
@@ -316,8 +316,8 @@ async function embedBge(texts: string[], dim: number): Promise<number[][]> {
   }
   return vectors;
 }
-export async function embedTextLocal(text: string, dim: number = DEFAULT_DIM): Promise<number[]> {
-  if (EMBEDDING_PROVIDER === "bge-m3") return (await embedBge([text], dim))[0];
+export async function embedTextLocal(text: string, dim: number = DEFAULT_DIM, timeoutMs = 60000): Promise<number[]> {
+  if (EMBEDDING_PROVIDER === "bge-m3") return (await embedBge([text], dim, timeoutMs))[0];
   // Voyage AI — legal-specific embedding model
   if (EMBEDDING_PROVIDER === "voyage") {
     return embedTextVoyage(text, dim, "query");

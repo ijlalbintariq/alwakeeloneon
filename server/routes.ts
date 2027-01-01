@@ -1,3 +1,4 @@
+import { retrieveLibraryCaseLaw } from "./library-source-search";
 import { registerCitingCasesRoute } from "./citing-cases";
 import { judgmentTrafficLimiter, allowMcpJudgmentRequest } from "./middleware/rate-limiter";
 import { reviewOutputQuality } from "./output-quality";
@@ -55,7 +56,7 @@ import {
   usageTracking,
   searchHistory,
 } from "@shared/schema";
-import { and, gte, count, desc, eq, ilike, lt, sql, like, or, inArray, countDistinct, isNotNull, asc } from "drizzle-orm";
+import { and, gte, count, desc, eq, ilike, lt, sql, like, or, inArray, countDistinct, isNotNull, isNull, asc } from "drizzle-orm";
 import { db, dbAvailable, pool, type DatabaseTransaction } from "./db";
 import { requireDatabase } from "./middleware/db-guard";
 import {
@@ -11753,7 +11754,12 @@ RAG POLICY (STRICT):
         const catalogSort = sortRaw === "most_cited" ? "most_cited" : sort;
         const filters = { query, year, page, report, court: mappedCourt || undefined, sort: catalogSort, limit, offset } as const;
         const catalog = await storage.searchJudgmentsCatalog(filters);
-        if (catalog.length || !query || offset || !parsedCitation) return res.json(catalog);
+        if (catalog.length || !query || offset) return res.json(catalog);
+        if (!parsedCitation) {
+          if (year || page || report || mappedCourt || catalogSort !== 'relevance') return res.json([]);
+          const sources = await retrieveLibraryCaseLaw({query,limit});
+          return res.json(sources.rows);
+        }
         // A parallel reporter citation may be stored on a judgment under a different primary citation.
         const alias = await resolveJudgment(query, { id: judgments.id, citation: judgments.citationString, court: judgments.courtNameSnapshot, title: judgments.title, summary: judgments.headnotes, year: judgments.year, page: judgments.page });
         if (!alias || (mappedCourt && !alias.court?.toLowerCase().includes(mappedCourt.toLowerCase()))) return res.json([]);
@@ -24176,7 +24182,7 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
       const allowed = await checkUsageLimit(userId, "search-judgments", res);
       if (!allowed) return;
 
-      const result = await retrieveLegalCaseLaw({ userId, query, limit: safeLimit });
+      const result = await retrieveLibraryCaseLaw({ query, limit: Math.min(25,safeLimit*3) });
       await storage.logUsage(userId, "search-judgments").catch(() => {});
 
       // Update key last used
@@ -24203,7 +24209,10 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
       const mapped = [];
       const seenJudgmentIds = new Set<string>();
       for (const j of result.rows) {
-        const v: any = j.citation ? await resolveJudgment(String(j.citation), groundTruth) : undefined;
+        const judgmentId = (j as any).judgmentId;
+        const v: any = judgmentId
+          ? (await db.select(groundTruth).from(judgments).where(and(eq(judgments.id, judgmentId),eq(judgments.isActive,true),isNull(judgments.canonicalJudgmentId))).limit(1))[0]
+          : j.citation ? await resolveJudgment(String(j.citation), groundTruth) : undefined;
         if (v && !citationMatchesCourt(query, v.court)) continue;
         if (!v) {
           mapped.push({
@@ -24249,8 +24258,9 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
         });
       }
 
-      const includeUnverified = req.body?.includeUnverified !== false;
-      const kept = includeUnverified ? mapped : mapped.filter((r) => r.verified);
+      const includeUnverified = req.body?.includeUnverified === true;
+      const eligible = includeUnverified ? mapped : mapped.filter((r) => r.verified);
+      const kept = eligible.slice(0,safeLimit);
       const singleVerified = kept.length === 1 && kept[0].verified ? kept[0] : undefined;
       void recordMcpActivity({
         userId,
@@ -24262,9 +24272,10 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
       });
 
       res.json({
-        instruction: "Verified means internal identity consistency only; the original source has not been authenticated. Independently verify every citation and proposition. Read available text via /api/mcp/get_judgment.",
+        instruction: "Database source leads; legal relevance has not been AI-reviewed. Verification is internal identity consistency only. Read originals before relying on any proposition. An empty citation is an unreported court document; do not invent a report citation. Read text via /api/mcp/get_judgment.",
+        relevanceReviewed: false,
         verifiedOnly: !includeUnverified,
-        droppedUnverified: mapped.length - kept.length,
+        droppedUnverified: mapped.length - eligible.length,
         judgments: kept,
       });
     } catch (err) {

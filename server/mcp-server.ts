@@ -1,3 +1,4 @@
+import { retrieveLibraryCaseLaw } from "./library-source-search";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
@@ -195,6 +196,7 @@ export function registerAllTools(server: McpServer) {
       query: z.string(),
       latencyMs: z.number(),
       verifiedOnly: z.boolean(),
+      relevanceReviewed: z.boolean().optional(),
       droppedUnverified: z.number(),
       duplicatesDropped: z.number(),
       note: z.string().optional(),
@@ -232,11 +234,7 @@ export function registerAllTools(server: McpServer) {
     await enforceQuota(userId, "search-judgments");
 
     const t0 = Date.now();
-    const result = await retrieveLegalCaseLaw({
-      userId,
-      query,
-      limit: Math.min(25, safeLimit * 3),
-    });
+    const result = await retrieveLibraryCaseLaw({query,limit:Math.min(25,safeLimit*3)});
 
 
     // -------------------------------------------------------------------
@@ -397,12 +395,13 @@ export function registerAllTools(server: McpServer) {
       query,
       latencyMs: Date.now() - t0,
       verifiedOnly: !includeUnverified,
+      relevanceReviewed: false,
       droppedUnverified,
       duplicatesDropped,
       note: droppedUnverified > 0
         ? `${droppedUnverified} hit(s) were withheld: either the citation could not be matched to a real judgment record, or the judgment's stored text is not its own and so its title and summary describe a different case. Do not cite them. Re-run with includeUnverified=true to inspect them as leads only.`
         : undefined,
-      instruction: "Verified means internal identity consistency only; the original source has not been authenticated. Independently verify every citation and proposition. To read available text, call get_judgment using its id.",
+      instruction: "These are database source leads, not AI-approved legal relevance findings. Verified means internal identity consistency only; independently verify every proposition in the original. An empty citation means an unreported court document: use its court and docket, never invent a report citation. Read text with get_judgment using its id.",
       judgments: keptRows,
     };
     await logToolUsage(userId, "search-judgments", query, JSON.stringify(payload));
