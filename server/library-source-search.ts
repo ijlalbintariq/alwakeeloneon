@@ -62,7 +62,9 @@ export async function retrieveLibraryCaseLaw(opts: { query: string; limit?: numb
   });
   const compact = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
   const exact = extractCitations(query).some(value=>compact(value)===compact(query));
-  const lexical = await catalog(query,Math.min(100,limit*3));
+  let keywordError: unknown;
+  const lexical = await catalog(query,Math.min(100,limit*3)).catch(error=>{keywordError=error;console.warn('[LibrarySearch] Keyword search unavailable; trying local vectors');return [];});
+  if (keywordError && (/^(?:19|20)\d{2}$/.test(query) || exact)) throw keywordError;
   if (/^(?:19|20)\d{2}$/.test(query)) return {rows:(await verify(lexical)).slice(0,limit) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const};
   // Exact citation lookups must not be diluted by merely similar decisions.
   if (exact) {
@@ -73,7 +75,7 @@ export async function retrieveLibraryCaseLaw(opts: { query: string; limit?: numb
     return {rows:(await verify(lexical)).slice(0,limit) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const};
   }
   let vectors: SourceRow[] = [];
-  try { vectors = await dense(query); } catch { console.warn('[LibrarySearch] Local vector search unavailable; source keyword search retained'); }
+  try { vectors = await dense(query); } catch { if(keywordError) throw Object.assign(new Error('Library search is temporarily unavailable.'),{status:503}); console.warn('[LibrarySearch] Local vector search unavailable; source keyword search retained'); }
   const all = await verify([...lexical,...vectors]);
   const allowed = new Map<string,SourceRow>();
   for (const row of all) if (!allowed.has(idOf(row))) allowed.set(idOf(row),row);

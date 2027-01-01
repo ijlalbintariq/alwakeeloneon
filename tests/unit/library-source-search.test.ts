@@ -30,3 +30,9 @@ test('blank and punctuation searches do not become latest-case browse; Urdu reac
   assert.deepEqual((await retrieveLibraryCaseLaw({query:'ضمانت'},deps)).rows,[a]);
   await assert.rejects(retrieveLibraryCaseLaw({query:'x'.repeat(3001)},deps),/too long/);
 });
+
+test('keyword failure retains verified dense candidates; failure of both channels stays an error',async()=>{
+ const deps={catalog:async()=>{throw new Error('keyword timeout');},dense:async()=>[b],verify:async rows=>rows};
+ assert.deepEqual((await retrieveLibraryCaseLaw({query:'ضمانت منشیات'},deps)).rows,[b]);
+ await assert.rejects(retrieveLibraryCaseLaw({query:'bail'},{...deps,dense:async()=>{throw new Error('offline');}}),/temporarily unavailable/);
+});

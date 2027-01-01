@@ -2485,7 +2485,8 @@ export class DatabaseStorage implements IStorage {
 
     // Tier 2: GIN-indexed full_text FTS ONLY when title+headnotes returned 0 rows
     // Cap candidate scan before sorting so broad statutory terms return sub-second instead of sorting 20k heap rows.
-    if (collected.length === 0) {
+    // Avoid whole-body fallback for non-Latin queries; local BGE handles multilingual discovery.
+    if (collected.length === 0 && orderedTokens.every(token => /^[\x00-\x7F]+$/.test(token))) {
       const fullTextVec = sql`to_tsvector('simple', ((((COALESCE(j.title, '') || ' ') || COALESCE(j.headnotes, '')) || ' ') || COALESCE(j.full_text, '')))`;
       const res = await db.execute(sql`
         WITH candidates AS (
