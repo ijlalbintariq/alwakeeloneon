@@ -332,42 +332,13 @@ export async function searchJudgments(
       searchParams.set("offset", String(offset));
 
       let res: Response | null = null;
-      try {
-        res = await fetch(`/api/case-law/search?${searchParams.toString()}`, {
-          credentials: "include",
-        });
-      } catch {}
-
-      // Free tier quota exhausted — stop immediately, don't fall through to AI search
-      if (res && res.status === 403) {
-        const errBody = await res.json().catch(() => ({}));
-        if (errBody.upgradeRequired) {
-          throw new Error(errBody.message || "Free quota exhausted. Please upgrade to continue.");
-        }
-      }
-
-      if (!res || !res.ok) {
-        if (query.length >= 3) {
-          try {
-            res = await fetch(`/api/case-law/cite?q=${encodeURIComponent(query)}&limit=${limit}&offset=${offset}`, {
-              credentials: "include",
-            });
-          } catch {}
-        }
-      }
-
-      // If no local DB match, trigger live AI RAG precedent search
-      if (!res || !res.ok) {
-        if (query.length >= 3) {
-          try {
-            res = await fetch(`/api/ai/search-judgments`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              credentials: "include",
-              body: JSON.stringify({ query, journal: journal !== "All" ? journal : undefined, court: court !== "All Courts" ? court : undefined, offset }),
-            });
-          } catch {}
-        }
+      for(let attempt=0;attempt<3;attempt++) {
+        res=await fetch(`/api/case-law/search?${searchParams.toString()}`,{credentials:'include'});
+        if(![429,503].includes(res.status)||attempt===2)break;
+        const retryAfter=res.headers.get('Retry-After');
+        const delay=retryAfter===null?1000:Number.isFinite(Number(retryAfter))?Math.max(0,Number(retryAfter)*1000):Math.max(0,Date.parse(retryAfter)-Date.now());
+        if(!Number.isFinite(delay)||delay>5000)break;
+        await new Promise(resolve=>setTimeout(resolve,delay));
       }
 
       if (!res?.ok) {

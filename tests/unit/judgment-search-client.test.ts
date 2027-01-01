@@ -19,3 +19,15 @@ test('search preserves verified unreported cases, correct UUIDs, and distinct sa
     assert.deepEqual(rows.slice(1).map(row=>row.title),['One','Two']);
   } finally {globalThis.fetch=saved;}
 });
+
+
+test('transient limits retry the same search path and never switch to unrelated or paid fallback search',async()=>{
+ const saved=globalThis.fetch,urls:string[]=[];
+ globalThis.fetch=async(url)=>{urls.push(String(url));return urls.length===1?new Response(JSON.stringify({message:'busy'}),{status:429,headers:{'Retry-After':'0'}}):new Response('[]',{status:200});};
+ try{assert.deepEqual(await searchJudgments({query:'pre-arrest bail'}),[]);assert.equal(urls.length,2);assert.equal(urls[0],urls[1]);assert.match(urls[0],/^\/api\/case-law\/search\?/);}finally{globalThis.fetch=saved;}
+});
+test('long rate limits surface the server message without bypassing the limit through another endpoint',async()=>{
+ const saved=globalThis.fetch;let calls=0;
+ globalThis.fetch=async()=>{calls++;return new Response(JSON.stringify({message:'Try again in thirty seconds'}),{status:429,headers:{'Retry-After':'30'}});};
+ try{await assert.rejects(searchJudgments({query:'pre-arrest bail'}),/thirty seconds/);assert.equal(calls,1);}finally{globalThis.fetch=saved;}
+});

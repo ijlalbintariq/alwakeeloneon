@@ -18968,6 +18968,12 @@ The user has attached the following documents for your reference. Analyze them c
         return res.status(400).json({ message: "Query or citation fields are required" });
       }
 
+      if(process.env.RAG_EMBEDDING_PROVIDER==='bge-m3' && safeQuery && sort==='relevance') {
+        const result=await retrieveLibraryCaseLaw({query:safeQuery,limit:20,reviewRelevance:true,filters:{year,page,report,court:courtRaw||undefined}});
+        await storage.logUsage(userId,'search-judgments').catch(()=>{});
+        return res.json(result.rows.map(row=>({...row,relevanceReviewed:result.relevanceReviewed,relevanceWarning:result.relevanceWarning})));
+      }
+
       // 15s timeout — prevents Neon cold-start or broad keyword queries from
       // holding the connection pool for 30+ seconds and returning 500.
       const SEARCH_TIMEOUT_MS = 15_000;

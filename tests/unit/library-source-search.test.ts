@@ -45,3 +45,10 @@ test('relevance review filters rent out of bail results and labels provider fail
  const fallback=await retrieveLibraryCaseLaw({query:'post-arrest bail',limit:5,reviewRelevance:true},{...deps,review:async()=>({rows:[],status:'unavailable' as const})});
  assert.equal(fallback.relevanceReviewed,false);assert.match(fallback.relevanceWarning!,/unfiltered research leads/);assert.equal((fallback.rows[0] as any).judgmentId,'bail');
 });
+
+
+test('a court-qualified citation embedded in a named lookup keeps exact identity priority',async()=>{
+ const query='Ghulam Murtaza v The State narcotics sentencing PLD 2009 Lahore 362';
+ const r=await retrieveLibraryCaseLaw({query,limit:5},{catalog:async()=>[a],dense:async()=>{assert.fail('Exact referenced judgment must not use semantic neighbors');}});
+ assert.deepEqual(r.rows,[a]);assert.equal(r.relevanceReviewStatus,'not-required');
+});

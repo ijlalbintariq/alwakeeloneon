@@ -15,7 +15,7 @@
  */
 
 import { cleanCaseTitle, extractSubstantiveSummary, storage } from "../storage";
-import { verifyLibrarySourceRows } from "../library-source-search";
+import { retrieveLibraryCaseLaw, verifyLibrarySourceRows } from "../library-source-search";
 import { rankSourceCandidates } from "../source-search-ranking";
 import { verifiedJudgmentTitle, assessJudgmentIdentity, extractCitations, readJudgmentHeader, resolveJudgment } from "../citation-verify";
 import { judgments } from "../../shared/schema";
@@ -396,6 +396,16 @@ function scoreCaseLawRowForCitationLookup(row: CaseLaw, intent: QueryIntent): nu
 // ---------------------------------------------------------------------------
 
 async function fetchCaseLaw(intent: QueryIntent, userId: string, limit: number, focusedQueries?: string[]): Promise<RetrievedCaseLaw[]> {
+  if(process.env.RAG_EMBEDDING_PROVIDER==='bge-m3') {
+    const poolLimit=Math.min(50,Math.max(25,limit*3));
+    const queries=focusedQueries?.length ? focusedQueries.slice(0,3) : [intent.normalized||intent.raw];
+    const batches=await Promise.all(queries.map(query=>retrieveLibraryCaseLaw({query:query.slice(0,3000),limit:poolLimit})));
+    const candidates=new Map<string,CaseLaw>();
+    for(const result of batches)for(const row of result.rows)candidates.set(String((row as any).judgmentId||row.id),row);
+    return rankSourceCandidates([...candidates.values()],intent.raw).slice(0,poolLimit)
+      .map(row=>({row,relevanceScore:intent.type==='citation-lookup'?100:scoreCaseLawRow(row,intent)}));
+  }
+
   // An exact citation is a request for one judgment, including a parallel report.
   // Use the same resolver as the judgment library and never substitute keyword hits.
   if (intent.type === "citation-lookup") {
@@ -1422,7 +1432,7 @@ export async function runRetrieval(intent: QueryIntent, userId: string, limits: 
   const caseLawResults = ranked.filter(row=>accepted.has(row)).map(row=>{
     const original=rawCaseLawResults.find(hit=>rowId(hit.row)===rowId(row)&&(rowId(row)||hit.row.citation===row.citation))!;
     return {...original,row:row as unknown as CaseLaw};
-  });
+  }).slice(0,caseLawLimit);
   const durationMs = Date.now() - t0;
 
   return {

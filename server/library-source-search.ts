@@ -72,17 +72,20 @@ export async function retrieveLibraryCaseLaw(opts: { query: string; limit?: numb
   });
   const verify = dependencies?.verify || (dependencies ? async (rows: SourceRow[])=>rows : verifyLibrarySourceRows);
   const compact = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
-  const exact = extractCitations(query).some(value=>compact(value)===compact(query));
+  const references=extractCitations(query);
+  const namedReference=references.length===1&&/\s(?:vs?\.?|versus)\s/i.test(query);
+  const exact = namedReference || references.some(value=>compact(value)===compact(query));
+  const citationQuery=namedReference?references[0]:query;
+  if(exact && !dependencies) {
+    const row=await resolveJudgment(citationQuery,{id:judgments.id,title:judgments.title,citation:judgments.citationString,court:judgments.courtNameSnapshot});
+    return {rows:await verify(row?[{...row,judgmentId:row.id}]:[]) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery',relevanceReviewStatus:'not-required'};
+  }
   let keywordError: unknown;
   const lexical = await catalog(query,Math.min(100,limit*3)).catch(error=>{keywordError=error;console.warn('[LibrarySearch] Keyword search unavailable; trying local vectors');return [];});
   if (keywordError && (/^(?:19|20)\d{2}$/.test(query) || exact)) throw keywordError;
   if (/^(?:19|20)\d{2}$/.test(query)) return {rows:(await verify(lexical)).slice(0,limit) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const,relevanceReviewStatus:'not-required'};
   // Exact citation lookups must not be diluted by merely similar decisions.
   if (exact) {
-    if (!dependencies) {
-      const row = await resolveJudgment(query,{id:judgments.id,title:judgments.title,citation:judgments.citationString,court:judgments.courtNameSnapshot});
-      return {rows:await verify(row?[{...row,judgmentId:row.id}]:[]) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const,relevanceReviewStatus:'not-required'};
-    }
     return {rows:(await verify(lexical)).slice(0,limit) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const,relevanceReviewStatus:'not-required'};
   }
   let vectors: SourceRow[] = [];

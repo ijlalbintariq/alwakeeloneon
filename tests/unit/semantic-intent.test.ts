@@ -340,3 +340,16 @@ test('a named lookup keeps its raw case name even when the model omits entities'
  assert.equal(applySemanticIntent(intent,{...research(),entities:[],retrievalQuery:'narcotics sentencing guidelines'}),true);
  assert.match(intent.normalized,/ghulam murtaza v the state/);
 });
+
+
+test('VPS engine uses shared discovery with a candidate pool before relevance filtering',async()=>{
+ const old=process.env.RAG_EMBEDDING_PROVIDER;process.env.RAG_EMBEDDING_PROVIDER='bge-m3';const calls:any[]=[];
+ try{
+  const fetch=compile('server/pipeline/retrieval-engine.ts','fetchCaseLaw',{
+   retrieveLibraryCaseLaw:async(opts:any)=>{calls.push(opts);return {rows:[{...family,id:'one',judgmentId:'one'}]};},
+   rankSourceCandidates,scoreCaseLawRow:()=>70,
+  });
+  const intent=classifyQueryIntent(question);const rows=await fetch(intent,'',5,['financial means maintenance evidence']);
+  assert.equal(calls.length,1);assert.equal(calls[0].query,'financial means maintenance evidence');assert.ok(calls[0].limit>=25);assert.equal(rows.length,1);
+ }finally{if(old===undefined)delete process.env.RAG_EMBEDDING_PROVIDER;else process.env.RAG_EMBEDDING_PROVIDER=old;}
+});
