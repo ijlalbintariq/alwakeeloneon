@@ -15,13 +15,18 @@ const idOf = (row: SourceRow) => String(row.judgmentId || row.id || '');
 export async function verifyLibrarySourceRows(rows: SourceRow[]): Promise<SourceRow[]> {
     const ids = [...new Set(rows.map(idOf))].filter(id=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id));
     if (!ids.length) return [];
-    const {rows:sources} = await pool.query(`SELECT id,citation_string AS citation,title,court_name_snapshot AS court,
-      left(full_text,16000) AS opening,text_status AS "textStatus",text_true_citation AS "textTrueCitation"
-      FROM judgments WHERE id=ANY($1::uuid[]) AND is_active AND canonical_judgment_id IS NULL AND text_status='own'`,[ids]);
+    const snippets=Object.fromEntries(ids.map(id=>[id,rows.filter(row=>idOf(row)===id).map(row=>String(row.summary||row.passage||'').slice(0,2400).replace(/^(?:\.\.\.|…)[ \t]*|[ \t]*(?:\.\.\.|…)$/g,''))]));
+    const {rows:sources} = await pool.query(`SELECT j.id,citation_string AS citation,title,court_name_snapshot AS court,
+      left(full_text,16000) AS opening,text_status AS "textStatus",text_true_citation AS "textTrueCitation",passage.excerpt AS "sourceExcerpt"
+      FROM judgments j LEFT JOIN LATERAL (
+        SELECT value AS excerpt FROM jsonb_array_elements_text($2::jsonb->j.id::text)
+        WHERE length(value)>=80 AND strpos(regexp_replace(j.full_text,'[[:space:]]+',' ','g'),regexp_replace(value,'[[:space:]]+',' ','g'))>0 LIMIT 1
+      ) passage ON true
+      WHERE j.id=ANY($1::uuid[]) AND is_active AND canonical_judgment_id IS NULL AND text_status='own'`,[ids,JSON.stringify(snippets)]);
     const current = new Map<string,any>(sources.filter((row: any)=>assessJudgmentIdentity(row).textIntegrity==='own').map((row: any)=>[row.id,row]));
     return rows.flatMap(row=>{
       const source = current.get(idOf(row));
-      return source ? [{...row,judgmentId:source.id,citation:source.citation || '',title:verifiedJudgmentTitle(source),summary:extractSubstantiveSummary(source.opening).slice(0,2400),court:source.court,textIntegrity:'own'}] : [];
+      return source ? [{...row,judgmentId:source.id,citation:source.citation || '',title:verifiedJudgmentTitle(source),summary:source.sourceExcerpt || extractSubstantiveSummary(source.opening).slice(0,2400),court:source.court,textIntegrity:'own',sourcePassageVerified:true}] : [];
     });
 }
 
@@ -63,7 +68,7 @@ export async function retrieveLibraryCaseLaw(opts: { query: string; limit?: numb
       left(full_text,2400) AS summary,year AS "decisionYear" FROM judgments WHERE id=ANY($1::uuid[])
       AND is_active AND canonical_judgment_id IS NULL AND text_status='own'`,[hits.map((hit: any)=>hit.judgment_id)]);
     const byId = new Map<string,SourceRow>(rows.map((row: SourceRow)=>[idOf(row),row]));
-    return hits.flatMap((hit: any)=>byId.has(hit.judgment_id)?[byId.get(hit.judgment_id)!]:[]);
+    return hits.flatMap((hit: any)=>byId.has(hit.judgment_id)?[{...byId.get(hit.judgment_id)!,summary:hit.chunk_text}]:[]);
   });
   const verify = dependencies?.verify || (dependencies ? async (rows: SourceRow[])=>rows : verifyLibrarySourceRows);
   const compact = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');

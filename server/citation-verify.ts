@@ -550,7 +550,12 @@ export function readJudgmentHeader(text: string): { title?: string; reported?: s
 
 /** Display original header parties only after the existing identity gate passes. */
 export function verifiedJudgmentTitle(record: JudgmentIdentity): string {
-  return assessJudgmentIdentity(record).textIntegrity==='own' ? readArchiveHeader(record.opening||'').title || record.title || 'Party names unavailable' : record.title || '';
+  if(assessJudgmentIdentity(record).textIntegrity!=='own')return record.title||'';
+  const native=!String(record.citation||'').trim()&&legacyCourtDocument(record.opening||'');
+  const header=readArchiveHeader(native?native.body:record.opening||'');
+  const title=header.title||record.title||'';
+  return /\b(?:CITATION|PARTIES|DOCKET|BENCH|SOURCE URL)\s*:/i.test(title)
+    ? header.docket || 'Court document (party names unavailable)' : title || 'Party names unavailable';
 }
 
 /** Check internal consistency only; source authenticity still requires independent verification. */

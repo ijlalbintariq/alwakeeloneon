@@ -251,3 +251,13 @@ test('MCP returns a verified unreported judgment by UUID without inventing a cit
  assert.equal(result.relevanceReviewed,false);assert.equal(result.judgments.length,1);
  assert.equal(result.judgments[0].id,record.id);assert.equal(result.judgments[0].citation,'');assert.equal(result.judgments[0].verified,true);
 });
+
+
+test('MCP preserves the selected source-verified relevance passage rather than replacing it with an introduction',async()=>{
+ const record={...row,id:'00000000-0000-4000-8000-000000000001'};
+ const passage='The original judgment discussed the evidence supporting bail before arrest.';
+ const search=handler('search_case_law',{...base,judgments:{},sql:()=>'',inArray:()=>'',judgmentSourceUrl,citationMatchesCourt,assessJudgmentIdentity,judgmentPdfUrl,extractSubstantiveSummary,
+ db:{select:()=>({from:()=>({where:async()=>[record]})})},retrieveLibraryCaseLaw:async()=>({rows:[{judgmentId:record.id,citation:record.citation,summary:passage,sourcePassageVerified:true}],relevanceReviewed:true})});
+ const result=(await search({query:'pre-arrest bail',limit:5,includeUnverified:false})).structuredContent;
+ assert.equal(result.relevanceReviewed,true);assert.equal(result.judgments[0].summary,passage);assert.equal(result.judgments[0].snippet,passage);
+});

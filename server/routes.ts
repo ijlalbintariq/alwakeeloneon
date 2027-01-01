@@ -24238,7 +24238,7 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
             citation: v.citation,
             court: v.court || undefined,
             title: verifiedJudgmentTitle(v) || undefined,
-            summary: extractSubstantiveSummary(v.opening || "") || undefined,
+            summary: ((j as any).sourcePassageVerified && (j as any).judgmentId===v.id ? String(j.summary||'') : extractSubstantiveSummary(v.opening||'')) || undefined,
             decisionYear: v.decisionDate instanceof Date ? v.decisionDate.getFullYear() : undefined,
             verified: true,
             verificationScope: "internal_identity_only",
