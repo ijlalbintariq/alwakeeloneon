@@ -1,3 +1,4 @@
+import { rankSourceCandidates } from "../../server/source-search-ranking";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -101,7 +102,7 @@ test("one configured AI call receives context, uses a cancellable deadline, and 
 
 test("actual pipeline applies AI topics before retrieval, filters foreign cases, and skips AI for exact citations",async()=>{
   let modelCalls=0,retrievalCalls=0;
-  const retrieval=compile("server/pipeline/retrieval-engine.ts","runRetrieval",{
+  const retrieval=compile("server/pipeline/retrieval-engine.ts","runRetrieval",{rankSourceCandidates,verifyLibrarySourceRows:async(rows:any[])=>rows,
     fetchCaseLaw:async()=>[{row:tax,relevanceScore:100},{row:family,relevanceScore:90}],
     fetchStatutes:async()=>[],fetchAdminDocs:async()=>[],reviewCaseRelevance:async()=>({rows:[family],status:"checked"}),
   });

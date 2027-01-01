@@ -1,0 +1,25 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {matchesBailIssue,rankSourceCandidates} from '../../server/source-search-ranking';
+import {verifiedJudgmentTitle,prepareJudgmentDetail} from '../../server/citation-verify';
+test('party and subject matches outrank incidental citations and unrelated domains',()=>{
+ const target={title:'Ghulam Murtaza vs The State',summary:'Control of narcotic substances. Sentencing standards by drug quantity.',authorityScore:300};
+ const rent={title:'Landlord vs Tenant',summary:'A rent appeal citing Ghulam Murtaza vs The State.'};
+ const other={title:'Ghulam Murtaza vs The State',summary:'A murder appeal discussing common intention.'};
+ assert.equal(rankSourceCandidates([rent,other,target],'Ghulam Murtaza v The State narcotics sentencing')[0],target);
+});
+test('verified source header supplies the case title without rewriting original text',()=>{
+ const opening=`Court Name: Supreme Court of Pakistan\nTitle: RIAZ AHMAD vs THE STATE\nCase No.: Criminal Petitions Nos.271 and 272 of 2007\nDate of Judgment:2007-10-23\nReported As: 2009 SCMR 725\nResult: Pre-arrest bail refused\n\nJudgment\n${'The court considered pre-arrest bail. '.repeat(20)}`;
+ const record={citation:'2009 SCMR 725',title:'considerations for the grant of bail before arrest and after arrest are altogether different and reference is made to Riaz Ahmad vs. The State',court:'Supreme Court of Pakistan',opening,textStatus:'own'};
+ assert.equal(verifiedJudgmentTitle(record),'RIAZ AHMAD vs THE STATE');
+ const detail=prepareJudgmentDetail({...record,id:'case',fullText:opening},record);assert.equal(detail.title,'RIAZ AHMAD vs THE STATE');assert.equal(detail.fullText,opening);
+});
+
+test('pre-arrest queries exclude rent disputes and post-arrest-only evidence without preferring a bail outcome',()=>{
+ assert.equal(matchesBailIssue('pre-arrest bail','Landlord seeks eviction for rent arrears.'),false);
+ assert.equal(matchesBailIssue('pre-arrest bail','Post-arrest bail was allowed after investigation.'),false);
+ assert.equal(matchesBailIssue('pre-arrest bail','Bail before arrest was refused for want of supporting evidence.'),true);
+ assert.equal(matchesBailIssue('pre-arrest bail','Anticipatory bail was confirmed.'),true);
+ assert.equal(matchesBailIssue('قبل از گرفتاری ضمانت','Post-arrest bail was allowed.'),false);
+ assert.equal(matchesBailIssue('pre-arrest bail','Pre‑arrest bail was confirmed.'),true);
+ assert.equal(matchesBailIssue('post-arrest bail','Bail after arrest was granted.'),true);
+});

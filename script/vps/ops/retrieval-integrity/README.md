@@ -1,6 +1,6 @@
 # Source retrieval repair
 
-Read-only account MCP case search uses `retrieveLibraryCaseLaw`, independent of paid query understanding and relevance review. It combines catalog and local BGE-M3 candidates, gives each judgment one vote per channel, and validates current source identity before limiting results. Exact report citations resolve uniquely without semantic near matches. Drafting and generated legal answers retain their existing relevance gates.
+Read-only account MCP case search uses `retrieveLibraryCaseLaw` with deterministic query classification and the existing bounded relevance review. Review failure returns explicit unreviewed source leads rather than breaking search. It combines catalog and local BGE-M3 candidates, gives each judgment one vote per channel, and validates current source identity before limiting results. Exact report citations resolve uniquely without semantic near matches. Drafting and generated legal answers retain their existing relevance gates.
 
 The BGE app search retains catalog filters and pagination. An unfiltered first-page query with no catalog matches can use verified local semantic candidates. Unicode queries retain their letters; punctuation cannot turn into a latest-case browse. Verified unreported documents retain blank reporter citations and their UUIDs. The client no longer discards these documents or merges distinct same-citation records.
 
@@ -10,4 +10,13 @@ The function selects up to 30 distinct public active source-own judgments from 8
 
 Checks: `library-source-search.test.ts`, `judgment-search-client.test.ts`, `bge-discovery-timeout.test.ts`, `mcp-case-law-handlers.test.ts`, plus existing drafting citation gates, legacy envelope, citing-case pagination and saved-research tests. `retrieval-integrity-readonly.ts` requires a read-only live database connection and local BGE provider; it checks exact/named queries, two fresh unreported imports, year/punctuation/Urdu behavior, and unchanged research spending.
 
-Unconfirmed imported source identities remain held. Verification means internal identity consistency, not authenticated publication or current law. OCR errors remain source-review issues. This change does not approve audit proposals or launch AI generation.
+Unconfirmed imported source identities remain held. Verification means internal identity consistency, not authenticated publication or current law. OCR errors remain source-review issues. This change does not approve audit proposals or launch summary/audit jobs. Account searches can use the existing bounded relevance-review model; exact citations and public shared MCP do not buy a review. User responses omit operational job counts, USD totals and raw held proposals. Brief account MCP bursts wait for a slot with bounded queue size; daily/minute budgets and simultaneous-work caps stay unchanged.
+
+
+## Shared relevance architecture
+
+Query classification → exact/catalog + BGE-M3 candidates → one vote per judgment/channel → current original-source identity and caption verification → party/subject ranking and bail-stage evidence gate → quote-backed relevance decisions → canonical reader IDs and original passages.
+
+`verifyLibrarySourceRows` supplies current original passages to both the Alwakeelo engine and account discovery. Model-generated index summaries cannot stand in for source evidence. `rankSourceCandidates` is shared by the engine, account search and hosted public MCP. Explicit pre-arrest queries exclude post-arrest-only evidence and rent-only passages; English/Urdu stage terms and Unicode dashes are supported. An unrelated citation mention does not establish legal relevance: the relevance reviewer must quote the supplied source passage supporting the requested issue.
+
+The engine retains strict relevance failure behavior for generated legal answers. Account search can return explicitly labelled unreviewed leads if the model is unavailable. The public shared MCP remains a source-lead service without paid model calls. An internally verified record is not automatically a relevant precedent or authenticated/current law.

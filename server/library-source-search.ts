@@ -1,12 +1,29 @@
-import { storage } from './storage';
+import { storage, extractSubstantiveSummary } from './storage';
+import { rankSourceCandidates } from './source-search-ranking';
+import { classifyQueryIntent } from './pipeline/intent-classifier';
+import { reviewCaseRelevance } from './pipeline/case-relevance';
 import { pool } from './db';
 import { embedTextLocal } from './rag/embedding-local';
-import { extractCitations, resolveJudgment, assessJudgmentIdentity } from './citation-verify';
+import { extractCitations, resolveJudgment, assessJudgmentIdentity, verifiedJudgmentTitle } from './citation-verify';
 import { judgments } from '../shared/schema';
 import type { CaseLaw } from '../shared/schema';
 
 type SourceRow = { judgmentId?: string; id?: string | number; title?: string; citation?: string; [key: string]: any };
 const idOf = (row: SourceRow) => String(row.judgmentId || row.id || '');
+
+/** Ground every engine/MCP candidate in the current original public source. */
+export async function verifyLibrarySourceRows(rows: SourceRow[]): Promise<SourceRow[]> {
+    const ids = [...new Set(rows.map(idOf))].filter(id=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id));
+    if (!ids.length) return [];
+    const {rows:sources} = await pool.query(`SELECT id,citation_string AS citation,title,court_name_snapshot AS court,
+      left(full_text,16000) AS opening,text_status AS "textStatus",text_true_citation AS "textTrueCitation"
+      FROM judgments WHERE id=ANY($1::uuid[]) AND is_active AND canonical_judgment_id IS NULL AND text_status='own'`,[ids]);
+    const current = new Map<string,any>(sources.filter((row: any)=>assessJudgmentIdentity(row).textIntegrity==='own').map((row: any)=>[row.id,row]));
+    return rows.flatMap(row=>{
+      const source = current.get(idOf(row));
+      return source ? [{...row,judgmentId:source.id,citation:source.citation || '',title:verifiedJudgmentTitle(source),summary:extractSubstantiveSummary(source.opening).slice(0,2400),court:source.court,textIntegrity:'own'}] : [];
+    });
+}
 
 /** Each judgment votes once per channel; repeated chunks cannot overwhelm other cases. */
 export function mergeSourceRanks(lexical: SourceRow[], dense: SourceRow[], query: string, limit: number) {
@@ -23,22 +40,22 @@ export function mergeSourceRanks(lexical: SourceRow[], dense: SourceRow[], query
   }
   const compact = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
   const exactTitle = (row: SourceRow) => compact(row.title || '') === compact(query) ? 1 : 0;
-  return [...scores.values()].sort((a,b)=>exactTitle(b.row)-exactTitle(a.row)||b.score-a.score||idOf(a.row).localeCompare(idOf(b.row)))
-    .slice(0,limit).map(item=>item.row);
+  return rankSourceCandidates([...scores.values()].sort((a,b)=>exactTitle(b.row)-exactTitle(a.row)||b.score-a.score||idOf(a.row).localeCompare(idOf(b.row))).map(item=>item.row),query).slice(0,limit);
 }
 
-export async function retrieveLibraryCaseLaw(opts: { query: string; limit?: number }, dependencies?: {
+export async function retrieveLibraryCaseLaw(opts: { query: string; limit?: number; reviewRelevance?: boolean; filters?: {year?:number;page?:number;report?:string;court?:string} }, dependencies?: {
   catalog: (query: string, limit: number) => Promise<SourceRow[]>;
   dense: (query: string) => Promise<SourceRow[]>;
+  review?: typeof reviewCaseRelevance;
   verify?: (rows: SourceRow[]) => Promise<SourceRow[]>;
-}) {
+}): Promise<{rows:CaseLaw[];topicsDetected:string[];retrievalStrategy:'source-discovery';relevanceReviewed?:boolean;relevanceWarning?:string;relevanceReviewStatus?:string}> {
   const query = opts.query.trim(), limit = Math.max(1,Math.min(50,Math.floor(opts.limit || 10)));
   if (query.length > 3000) throw Object.assign(new Error('Search query is too long.'),{status:400});
-  if (!query || !/[\p{L}\p{N}]/u.test(query)) return {rows:[] as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const};
-  const catalog = dependencies?.catalog || (async (text: string, count: number) => storage.searchJudgmentsCatalog({query:text,limit:count}));
+  if (!query || !/[\p{L}\p{N}]/u.test(query)) return {rows:[] as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const,relevanceReviewStatus:'not-required'};
+  const catalog = dependencies?.catalog || (async (text: string, count: number) => storage.searchJudgmentsCatalog({...opts.filters,query:text,limit:count}));
   const dense = dependencies?.dense || (async (text: string) => {
-    // This discovery path never buys embeddings or a relevance review.
-    if (process.env.RAG_EMBEDDING_PROVIDER !== 'bge-m3') return [];
+    // Discovery embeddings stay local; the optional relevance review runs separately.
+    if (process.env.RAG_EMBEDDING_PROVIDER !== 'bge-m3' || (opts.filters && Object.values(opts.filters).some(Boolean))) return [];
     const vector = await embedTextLocal(text,1024,5000);
     const {rows:hits} = await pool.query('SELECT * FROM desktop_shared.vector_hits($1::halfvec)',['['+vector.join(',')+']']);
     if (!hits.length) return [];
@@ -48,36 +65,30 @@ export async function retrieveLibraryCaseLaw(opts: { query: string; limit?: numb
     const byId = new Map<string,SourceRow>(rows.map((row: SourceRow)=>[idOf(row),row]));
     return hits.flatMap((hit: any)=>byId.has(hit.judgment_id)?[byId.get(hit.judgment_id)!]:[]);
   });
-  const verify = dependencies?.verify || (dependencies ? async (rows: SourceRow[])=>rows : async (rows: SourceRow[])=>{
-    const ids = [...new Set(rows.map(idOf))].filter(id=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id));
-    if (!ids.length) return [];
-    const {rows:sources} = await pool.query(`SELECT id,citation_string AS citation,title,court_name_snapshot AS court,
-      left(full_text,16000) AS opening,text_status AS "textStatus",text_true_citation AS "textTrueCitation"
-      FROM judgments WHERE id=ANY($1::uuid[]) AND is_active AND canonical_judgment_id IS NULL AND text_status='own'`,[ids]);
-    const current = new Map<string,any>(sources.filter((row: any)=>assessJudgmentIdentity(row).textIntegrity==='own').map((row: any)=>[row.id,row]));
-    return rows.flatMap(row=>{
-      const source = current.get(idOf(row));
-      return source ? [{...row,judgmentId:source.id,citation:source.citation || '',title:source.title,court:source.court,textIntegrity:'own'}] : [];
-    });
-  });
+  const verify = dependencies?.verify || (dependencies ? async (rows: SourceRow[])=>rows : verifyLibrarySourceRows);
   const compact = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
   const exact = extractCitations(query).some(value=>compact(value)===compact(query));
   let keywordError: unknown;
   const lexical = await catalog(query,Math.min(100,limit*3)).catch(error=>{keywordError=error;console.warn('[LibrarySearch] Keyword search unavailable; trying local vectors');return [];});
   if (keywordError && (/^(?:19|20)\d{2}$/.test(query) || exact)) throw keywordError;
-  if (/^(?:19|20)\d{2}$/.test(query)) return {rows:(await verify(lexical)).slice(0,limit) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const};
+  if (/^(?:19|20)\d{2}$/.test(query)) return {rows:(await verify(lexical)).slice(0,limit) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const,relevanceReviewStatus:'not-required'};
   // Exact citation lookups must not be diluted by merely similar decisions.
   if (exact) {
     if (!dependencies) {
       const row = await resolveJudgment(query,{id:judgments.id,title:judgments.title,citation:judgments.citationString,court:judgments.courtNameSnapshot});
-      return {rows:await verify(row?[{...row,judgmentId:row.id}]:[]) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const};
+      return {rows:await verify(row?[{...row,judgmentId:row.id}]:[]) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const,relevanceReviewStatus:'not-required'};
     }
-    return {rows:(await verify(lexical)).slice(0,limit) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const};
+    return {rows:(await verify(lexical)).slice(0,limit) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const,relevanceReviewStatus:'not-required'};
   }
   let vectors: SourceRow[] = [];
   try { vectors = await dense(query); } catch { if(keywordError) throw Object.assign(new Error('Library search is temporarily unavailable.'),{status:503}); console.warn('[LibrarySearch] Local vector search unavailable; source keyword search retained'); }
   const all = await verify([...lexical,...vectors]);
   const allowed = new Map<string,SourceRow>();
   for (const row of all) if (!allowed.has(idOf(row))) allowed.set(idOf(row),row);
-  return {rows:mergeSourceRanks(lexical.filter(row=>allowed.has(idOf(row))).map(row=>allowed.get(idOf(row))!),vectors.filter(row=>allowed.has(idOf(row))).map(row=>allowed.get(idOf(row))!),query,limit) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const};
+  const ranked = mergeSourceRanks(lexical.filter(row=>allowed.has(idOf(row))).map(row=>allowed.get(idOf(row))!),vectors.filter(row=>allowed.has(idOf(row))).map(row=>allowed.get(idOf(row))!),query,Math.max(limit,25));
+  const intent=classifyQueryIntent(query);intent.needsCaseLaw=true;
+  const review=opts.reviewRelevance ? await (dependencies?.review||reviewCaseRelevance)(intent,ranked.slice(0,Math.min(25,Math.max(10,limit)))) : undefined;
+  const reviewed=review?.status==='checked';
+  return {rows:(reviewed?review.rows:ranked).slice(0,limit) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const,
+    relevanceReviewed:reviewed,relevanceReviewStatus:review?.status||(opts.reviewRelevance?'unavailable':'not-requested'),relevanceWarning:opts.reviewRelevance&&!reviewed&&review?.status!=='not-required'?'Relevance review unavailable. These source-verified results are unfiltered research leads; check the original for the requested issue.':undefined};
 }

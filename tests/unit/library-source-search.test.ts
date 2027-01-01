@@ -36,3 +36,12 @@ test('keyword failure retains verified dense candidates; failure of both channel
  assert.deepEqual((await retrieveLibraryCaseLaw({query:'ضمانت منشیات'},deps)).rows,[b]);
  await assert.rejects(retrieveLibraryCaseLaw({query:'bail'},{...deps,dense:async()=>{throw new Error('offline');}}),/temporarily unavailable/);
 });
+
+test('relevance review filters rent out of bail results and labels provider failure fallback',async()=>{
+ const rent={judgmentId:'rent',title:'Landlord vs Tenant',summary:'Rent arrears and eviction.'},bail={judgmentId:'bail',title:'Accused vs State',summary:'Post-arrest bail was allowed on further inquiry.'};
+ const deps={catalog:async()=>[rent,bail],dense:async()=>[],review:async(_intent:any,rows:any[])=>({rows:rows.filter(r=>r.judgmentId==='bail'),status:'checked' as const})};
+ const good=await retrieveLibraryCaseLaw({query:'post-arrest bail',limit:5,reviewRelevance:true},deps);
+ assert.equal(good.relevanceReviewed,true);assert.deepEqual(good.rows,[bail]);
+ const fallback=await retrieveLibraryCaseLaw({query:'post-arrest bail',limit:5,reviewRelevance:true},{...deps,review:async()=>({rows:[],status:'unavailable' as const})});
+ assert.equal(fallback.relevanceReviewed,false);assert.match(fallback.relevanceWarning!,/unfiltered research leads/);assert.equal((fallback.rows[0] as any).judgmentId,'bail');
+});

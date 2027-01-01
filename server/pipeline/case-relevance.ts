@@ -26,7 +26,7 @@ export async function reviewCaseRelevance<T extends {title?:string;summary?:stri
   Return JSON {"decisions":[{"index":0,"relevant":true,"confidence":0.9,"evidence":"Exact supporting passage from the summary"}]}. Include one decision for every supplied index. Return only index, relevant, confidence and evidence; use evidence="" for irrelevant cases and omit prose explanations.`},
         {role:"user",content:JSON.stringify({request:intent.raw.slice(0,6000),resolvedQuery:intent.normalized,issue:intent.semanticIssue,
           topics:intent.topics.map(t=>t.id),candidates:batch.map((row,index)=>({index,title:row.title,court:row.court,citation:row.citation,summary:(row.summary||"").slice(0,2400)}))})}],
-      },{signal:AbortSignal.timeout(10000),maxRetries:0});
+      },{signal:AbortSignal.timeout(10000),maxRetries:2});
       if (response.choices[0]?.finish_reason === "length") throw new Error("Truncated relevance review");
       const parsed = decisionSchema.parse(JSON.parse(response.choices[0]?.message?.content || "{}"));
       const seen = new Set<number>();

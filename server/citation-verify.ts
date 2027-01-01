@@ -548,6 +548,11 @@ export function readJudgmentHeader(text: string): { title?: string; reported?: s
   return { title, reported: reported || printed?.reported, court: court?.trim() || printed?.court };
 }
 
+/** Display original header parties only after the existing identity gate passes. */
+export function verifiedJudgmentTitle(record: JudgmentIdentity): string {
+  return assessJudgmentIdentity(record).textIntegrity==='own' ? readArchiveHeader(record.opening||'').title || record.title || 'Party names unavailable' : record.title || '';
+}
+
 /** Check internal consistency only; source authenticity still requires independent verification. */
 export function assessJudgmentIdentity(record: JudgmentIdentity): JudgmentIntegrity {
   // The old court scraper prepended provisional CITATION/PARTIES labels. For
@@ -847,7 +852,7 @@ export function prepareJudgmentDetail<T extends {
   const pdfUrl = judgmentPdfUrl(detail.pdfUrl);
   const hasText = fullText.trim().length >= 200;
   return {
-    ...detail, ...check, ...(check.textIntegrity !== "own" ? { title: "Judgment identity unverified", court: "", petitioner: null, respondent: null, decisionDate: null } : {}),
+    ...detail, ...check, title:verifiedJudgmentTitle(identity), ...(check.textIntegrity !== "own" ? { title: "Judgment identity unverified", court: "", petitioner: null, respondent: null, decisionDate: null } : {}),
     fullText: hasText ? fullText : "", pdfUrl, headnotes: null,
     formattedText: hasText && (detail as any).formattedText === fullText ? fullText : null,
     citations: check.textIntegrity === "own" ? (detail as any).citations : { made: [], received: [] },

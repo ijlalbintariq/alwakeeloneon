@@ -229,6 +229,8 @@ export function createJudgmentTrafficLimiter(dependencies: {
   const now = dependencies.now || Date.now;
   const consume = dependencies.consume || (async buckets => (await import("../judgment-request-budget")).consumeJudgmentRequestBudget(buckets));
   const isBanned = dependencies.isBanned || (async userId => !!await (await import("../security-governance")).getUserBan(userId));
+  const waiting = new Map<string,number>();
+  let totalWaiting=0;
   const inFlight = new Map<string, number>();
   const blocked = new Map<string, number>();
   let total = 0;
@@ -261,6 +263,14 @@ export function createJudgmentTrafficLimiter(dependencies: {
     };
     const blockedUntil = Math.max(blocked.get(budgetPrincipal) || 0, crawler ? 0 : blocked.get(`ip:${ip}`) || 0);
     if (blockedUntil > now()) return reject(429, (blockedUntil - now()) / 1000, "Judgment request limit reached. Please retry later.");
+    // Brief MCP bursts wait for a slot; quotas and simultaneous-work caps stay unchanged.
+    const full=()=>total>=JUDGMENT_TRAFFIC_LIMITS.concurrentTotal || (inFlight.get(principal)||0)>=JUDGMENT_TRAFFIC_LIMITS.concurrentPerPrincipal;
+    if(mcpRequest && full() && (waiting.get(principal)||0)<2 && totalWaiting<32) {
+      waiting.set(principal,(waiting.get(principal)||0)+1);totalWaiting++;
+      try { for(let attempt=0;attempt<150&&full()&&!res.destroyed;attempt++) await new Promise(resolve=>setTimeout(resolve,200)); }
+      finally {totalWaiting--;const remaining=(waiting.get(principal)||1)-1;if(remaining)waiting.set(principal,remaining);else waiting.delete(principal);}
+      if(res.destroyed)return;
+    }
     if (total >= JUDGMENT_TRAFFIC_LIMITS.concurrentTotal || (inFlight.get(principal) || 0) >= JUDGMENT_TRAFFIC_LIMITS.concurrentPerPrincipal) {
       return reject(429, 2, "Too many simultaneous judgment requests. Please retry shortly.");
     }

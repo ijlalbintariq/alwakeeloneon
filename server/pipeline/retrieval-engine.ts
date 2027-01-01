@@ -15,7 +15,9 @@
  */
 
 import { cleanCaseTitle, extractSubstantiveSummary, storage } from "../storage";
-import { assessJudgmentIdentity, extractCitations, readJudgmentHeader, resolveJudgment } from "../citation-verify";
+import { verifyLibrarySourceRows } from "../library-source-search";
+import { rankSourceCandidates } from "../source-search-ranking";
+import { verifiedJudgmentTitle, assessJudgmentIdentity, extractCitations, readJudgmentHeader, resolveJudgment } from "../citation-verify";
 import { judgments } from "../../shared/schema";
 import { sql } from "drizzle-orm";
 import { reviewCaseRelevance } from "./case-relevance";
@@ -423,7 +425,7 @@ async function fetchCaseLaw(intent: QueryIntent, userId: string, limit: number, 
         id: parseInt(match.id.slice(0, 8), 16),
         judgmentId: match.id,
         citation: requested,
-        title: cleanCaseTitle(match.title || header.title || parties || `Case ${requested}`),
+        title: verifiedJudgmentTitle(match),
         court: match.court || header.court || "",
         summary: extractSubstantiveSummary(match.opening).slice(0, 600),
         citationYear: null,
@@ -1412,9 +1414,15 @@ export async function runRetrieval(intent: QueryIntent, userId: string, limits: 
       : Promise.resolve([] as RetrievedDoc[]),
   ]);
 
-  const review = await reviewCaseRelevance(intent, rawCaseLawResults.map(hit => hit.row));
+  const grounded = await verifyLibrarySourceRows(rawCaseLawResults.map(hit=>hit.row));
+  const ranked = rankSourceCandidates(grounded,intent.raw);
+  const review = await reviewCaseRelevance(intent, ranked);
   const accepted = new Set(review.rows);
-  const caseLawResults = rawCaseLawResults.filter(hit => accepted.has(hit.row));
+  const rowId=(row:any)=>String(row.judgmentId||row.id||'');
+  const caseLawResults = ranked.filter(row=>accepted.has(row)).map(row=>{
+    const original=rawCaseLawResults.find(hit=>rowId(hit.row)===rowId(row)&&(rowId(row)||hit.row.citation===row.citation))!;
+    return {...original,row:row as unknown as CaseLaw};
+  });
   const durationMs = Date.now() - t0;
 
   return {

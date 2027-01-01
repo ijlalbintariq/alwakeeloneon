@@ -21,7 +21,7 @@ import { loadPendingCitationMentions } from "./pending-citations";
 import { collapsePrecedentCases } from "./precedent-case-groups";
 import { getSavedJudgmentResearch } from "./saved-judgment-research";
 import { judgmentSourceUrl, judgmentGeneratedPdfUrl, resolveJudgment, assessJudgmentIdentity, protectJudgmentDetail, prepareJudgmentDetail, judgmentPdfUrl,
-  extractCitations, buildResearchCitationReport, citationMatchesCourt, citationIdentifiesJudgment, citationCanLinkDirectly,
+  verifiedJudgmentTitle, extractCitations, buildResearchCitationReport, citationMatchesCourt, citationIdentifiesJudgment, citationCanLinkDirectly,
 } from "./citation-verify";
 import { recordMcpActivity, saveMcpDraftDocument } from "./mcp-activity";
 import { judgeCaseLinks, citationLinks, caseLaw, judgments, caseFiles, caseNotes, caseClients, caseCompliance, diaryEntries, documents, documentFiles, caseDocuments } from "@shared/schema";
@@ -197,6 +197,8 @@ export function registerAllTools(server: McpServer) {
       latencyMs: z.number(),
       verifiedOnly: z.boolean(),
       relevanceReviewed: z.boolean().optional(),
+      relevanceWarning: z.string().optional(),
+      relevanceReviewStatus: z.string().optional(),
       droppedUnverified: z.number(),
       duplicatesDropped: z.number(),
       note: z.string().optional(),
@@ -234,7 +236,7 @@ export function registerAllTools(server: McpServer) {
     await enforceQuota(userId, "search-judgments");
 
     const t0 = Date.now();
-    const result = await retrieveLibraryCaseLaw({query,limit:Math.min(25,safeLimit*3)});
+    const result = await retrieveLibraryCaseLaw({query,limit:Math.min(25,safeLimit*3),reviewRelevance:true});
 
 
     // -------------------------------------------------------------------
@@ -350,7 +352,7 @@ export function registerAllTools(server: McpServer) {
           id: v.id,
           citation: v.citation || String(j.citation || ""),
           court: v.court || undefined,
-          title: v.title || undefined,
+          title: verifiedJudgmentTitle(v) || undefined,
           summary: extractSubstantiveSummary(v.opening || "") || undefined,
           snippet: extractSubstantiveSummary(v.opening || "").slice(0, 500) || undefined,
           decisionYear: v.decisionDate instanceof Date ? v.decisionDate.getFullYear() : undefined,
@@ -395,13 +397,15 @@ export function registerAllTools(server: McpServer) {
       query,
       latencyMs: Date.now() - t0,
       verifiedOnly: !includeUnverified,
-      relevanceReviewed: false,
+      relevanceReviewed: result.relevanceReviewed || false,
+      relevanceWarning: result.relevanceWarning,
+      relevanceReviewStatus: result.relevanceReviewStatus,
       droppedUnverified,
       duplicatesDropped,
       note: droppedUnverified > 0
         ? `${droppedUnverified} hit(s) were withheld: either the citation could not be matched to a real judgment record, or the judgment's stored text is not its own and so its title and summary describe a different case. Do not cite them. Re-run with includeUnverified=true to inspect them as leads only.`
         : undefined,
-      instruction: "These are database source leads, not AI-approved legal relevance findings. Verified means internal identity consistency only; independently verify every proposition in the original. An empty citation means an unreported court document: use its court and docket, never invent a report citation. Read text with get_judgment using its id.",
+      instruction: "Consult relevanceReviewed and relevanceWarning; when review is unavailable these are unfiltered source leads. Verified means internal identity consistency only; independently verify every proposition in the original. An empty citation means an unreported court document: use its court and docket, never invent a report citation. Read text with get_judgment using its id.",
       judgments: keptRows,
     };
     await logToolUsage(userId, "search-judgments", query, JSON.stringify(payload));
@@ -1011,6 +1015,7 @@ export function registerAllTools(server: McpServer) {
       citation: judgments.citationString,
       title: judgments.title,
       court: judgments.courtNameSnapshot,
+      opening: sql<string>`left(${judgments.fullText},16000)`,
       canonicalId: judgments.canonicalJudgmentId,
       isActive: judgments.isActive,
       textStatus: judgments.textStatus,
@@ -1047,6 +1052,7 @@ export function registerAllTools(server: McpServer) {
       otherYear: judgments.year,
       otherCourt: judgments.courtNameSnapshot,
       otherStatus: judgments.textStatus,
+      otherOpening: sql<string>`left(${judgments.fullText},16000)`,
     };
 
     // An unordered LIMIT drops edges in physical heap order. "overruled" is
@@ -1090,7 +1096,7 @@ export function registerAllTools(server: McpServer) {
       nodes.set(String(r.otherId), {
         id: String(r.otherId),
         citation: String(r.otherCitation),
-        title: integrity.get(String(r.otherId)) === "own" ? r.otherTitle ?? null : null,
+        title: integrity.get(String(r.otherId)) === "own" ? verifiedJudgmentTitle({citation:r.otherCitation,title:r.otherTitle,court:r.otherCourt,opening:r.otherOpening,textStatus:r.otherStatus}) || null : null,
         year: r.otherYear ?? null,
         court: r.otherCourt ?? null,
         textIntegrity: integrity.get(String(r.otherId)) || "unknown",
@@ -1102,7 +1108,7 @@ export function registerAllTools(server: McpServer) {
     nodes.set(String(root.id), {
       id: String(root.id),
       citation: String(root.citation),
-      title: integrity.get(String(root.id)) === "own" ? root.title ?? null : null,
+      title: integrity.get(String(root.id)) === "own" ? verifiedJudgmentTitle(root) || null : null,
       year: null,
       court: null,
       textIntegrity: integrity.get(String(root.id)) || "unknown",
@@ -1155,7 +1161,7 @@ export function registerAllTools(server: McpServer) {
       judgment: {
         id: String(root.id),
         citation: String(root.citation),
-        title: integrity.get(String(root.id)) === "own" ? root.title ?? undefined : undefined,
+        title: integrity.get(String(root.id)) === "own" ? verifiedJudgmentTitle(root) || undefined : undefined,
         textIntegrity: integrity.get(String(root.id)) || "unknown",
       },
       nodes: grouped.nodes,

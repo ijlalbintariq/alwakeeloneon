@@ -26,6 +26,8 @@ export interface JudgmentRatioDecidendi {
 }
 
 export interface UnifiedJudgmentResult {
+  relevanceReviewed?: boolean;
+  relevanceWarning?: string;
   id: string | number;
   judgmentId?: string | number;
   citation: string;
@@ -403,6 +405,8 @@ export async function searchJudgments(
                 source: "tier2_live_api",
                 citationsMade: ar.citationsMade || [],
                 citationsReceived: ar.citationsReceived || [],
+                relevanceReviewed: ar.relevanceReviewed,
+                relevanceWarning: ar.relevanceWarning,
                 ratioDecidendi: ar.ratioDecidendi || null,
               });
             }

@@ -1,3 +1,4 @@
+import { verifiedJudgmentTitle } from "./citation-verify";
 import { retrieveLibraryCaseLaw } from "./library-source-search";
 import { registerCitingCasesRoute } from "./citing-cases";
 import { judgmentTrafficLimiter, allowMcpJudgmentRequest } from "./middleware/rate-limiter";
@@ -11753,6 +11754,10 @@ RAG POLICY (STRICT):
         const offset = Number.isFinite(offsetRaw) ? Math.max(0, Math.min(5000, Math.floor(offsetRaw))) : 0;
         const catalogSort = sortRaw === "most_cited" ? "most_cited" : sort;
         const filters = { query, year, page, report, court: mappedCourt || undefined, sort: catalogSort, limit, offset } as const;
+        if(query && !offset && catalogSort==='relevance' && !parsedCitation) {
+          const result=await retrieveLibraryCaseLaw({query,limit,reviewRelevance:true,filters:{year,page,report,court:mappedCourt||undefined}});
+          return res.json(result.rows.map(row=>({...row,relevanceReviewed:result.relevanceReviewed,relevanceWarning:result.relevanceWarning})));
+        }
         const catalog = await storage.searchJudgmentsCatalog(filters);
         if (catalog.length || !query || offset) return res.json(catalog);
         if (!parsedCitation) {
@@ -24182,7 +24187,7 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
       const allowed = await checkUsageLimit(userId, "search-judgments", res);
       if (!allowed) return;
 
-      const result = await retrieveLibraryCaseLaw({ query, limit: Math.min(25,safeLimit*3) });
+      const result = await retrieveLibraryCaseLaw({ query, limit: Math.min(25,safeLimit*3),reviewRelevance:true });
       await storage.logUsage(userId, "search-judgments").catch(() => {});
 
       // Update key last used
@@ -24232,7 +24237,7 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
             id: v.id,
             citation: v.citation,
             court: v.court || undefined,
-            title: v.title || undefined,
+            title: verifiedJudgmentTitle(v) || undefined,
             summary: extractSubstantiveSummary(v.opening || "") || undefined,
             decisionYear: v.decisionDate instanceof Date ? v.decisionDate.getFullYear() : undefined,
             verified: true,
@@ -24272,8 +24277,10 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
       });
 
       res.json({
-        instruction: "Database source leads; legal relevance has not been AI-reviewed. Verification is internal identity consistency only. Read originals before relying on any proposition. An empty citation is an unreported court document; do not invent a report citation. Read text via /api/mcp/get_judgment.",
-        relevanceReviewed: false,
+        instruction: "Check relevanceReviewed and relevanceWarning; unavailable review returns unfiltered source leads. Verification is internal identity consistency only. Read originals before relying on any proposition. An empty citation is an unreported court document; do not invent a report citation. Read text via /api/mcp/get_judgment.",
+        relevanceReviewed: result.relevanceReviewed || false,
+        relevanceWarning: result.relevanceWarning,
+        relevanceReviewStatus: result.relevanceReviewStatus,
         verifiedOnly: !includeUnverified,
         droppedUnverified: mapped.length - eligible.length,
         judgments: kept,

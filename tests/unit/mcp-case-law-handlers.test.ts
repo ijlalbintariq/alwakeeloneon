@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import ts from "typescript";
-import { assessJudgmentIdentity, judgmentPdfUrl, judgmentSourceUrl, judgmentGeneratedPdfUrl, getCanonicalPublicSiteUrl, prepareJudgmentDetail, citationMatchesCourt, citationIdentifiesJudgment, citationCanLinkDirectly } from "../../server/citation-verify";
+import { verifiedJudgmentTitle, assessJudgmentIdentity, judgmentPdfUrl, judgmentSourceUrl, judgmentGeneratedPdfUrl, getCanonicalPublicSiteUrl, prepareJudgmentDetail, citationMatchesCourt, citationIdentifiesJudgment, citationCanLinkDirectly } from "../../server/citation-verify";
 import { extractSubstantiveSummary } from "../../server/storage";
 
 const source = ts.createSourceFile("mcp-server.ts", fs.readFileSync("server/mcp-server.ts", "utf8"), ts.ScriptTarget.Latest, true);
@@ -17,7 +17,7 @@ function handler(name: string, deps: Record<string, any>): (input: any) => Promi
   const js = ts.transpileModule(`(${callback.getText(source)})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   return new Function(...Object.keys(deps), `return ${js}`)(...Object.values(deps));
 }
-const base = { getSavedJudgmentResearch: async () => ({summary:null,auditProposals:[],jobs:[]}), VERSION: "test", SOURCE: "test", RETRIEVAL_VERSION: "test", PUBLIC_SITE: "https://example.test", judgmentGeneratedPdfUrl, recordMcpActivity: async () => {}, getAuthenticatedUserId: () => "test", enforceQuota: async () => {}, logToolUsage: async () => {} };
+const base = { verifiedJudgmentTitle, getSavedJudgmentResearch: async () => ({summary:null,auditProposals:[],jobs:[]}), VERSION: "test", SOURCE: "test", RETRIEVAL_VERSION: "test", PUBLIC_SITE: "https://example.test", judgmentGeneratedPdfUrl, recordMcpActivity: async () => {}, getAuthenticatedUserId: () => "test", enforceQuota: async () => {}, logToolUsage: async () => {} };
 const opening = `Court Name: Supreme Court\nTitle: Ahmad Khan vs State\nReported As: 2024 SCMR 1085\nResult: allowed\n${"Judgment body. ".repeat(40)}`;
 const row = { id: "record", citation: "2024 SCMR 1085", title: "Ahmad Khan vs State", court: "Supreme Court", textStatus: "own", opening };
 
@@ -103,7 +103,7 @@ test("search storage preserves PDF-only and plain-text leads while dropping conf
     { ...row, id: "00000000-0000-4000-8000-000000000002", opening: "Plain stored judgment text. ".repeat(20), pdfUrl: null },
     { ...row, id: "00000000-0000-4000-8000-000000000003", title: "Different Person vs State", pdfUrl: "https://example.com/wrong.pdf" },
   ];
-  const deps = { db: { select: () => ({ from: () => ({ where: async () => records }) }) }, judgments: {}, sql: () => "", inArray: () => "", UUID_RE: /^[0-9a-f-]{36}$/i, assessJudgmentIdentity, judgmentPdfUrl, extractSubstantiveSummary };
+  const deps = { verifiedJudgmentTitle, db: { select: () => ({ from: () => ({ where: async () => records }) }) }, judgments: {}, sql: () => "", inArray: () => "", UUID_RE: /^[0-9a-f-]{36}$/i, assessJudgmentIdentity, judgmentPdfUrl, extractSubstantiveSummary };
   const js = ts.transpileModule(`(${declaration.getText(storageSource).replace(/^export\s+/, "")})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const apply = new Function(...Object.keys(deps), `return ${js}`)(...Object.values(deps));
   const result = await apply(records.map(record => ({ judgmentId: record.id, summary: "WRONG INDEX SUMMARY" })));

@@ -1035,10 +1035,15 @@ export const PreviewJudgments: React.FC = () => {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between text-xs text-[#64748B] dark:text-[#94A3B8] dark:text-[#475569]">
                     <span className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-                      {hasSearched ? `Found ${searchResults.length} reported precedents` : "Leading Landmark Jurisprudence"}
+                      {hasSearched ? `Found ${searchResults.length} judgment records` : "Leading Landmark Jurisprudence"}
                     </span>
                   </div>
 
+                  {searchResults.some(item=>item.relevanceWarning) && (
+                    <p role="status" className="text-sm text-amber-700 dark:text-amber-300">
+                      {searchResults.find(item=>item.relevanceWarning)?.relevanceWarning}
+                    </p>
+                  )}
                   {/* List of Judgment Cards */}
                   <div className="grid grid-cols-1 gap-4">
                     {searchResults.map((caseItem, idx) => {

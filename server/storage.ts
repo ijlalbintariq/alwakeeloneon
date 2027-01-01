@@ -5,7 +5,7 @@ import { canonicalPointerSharesSource } from "./legacy-judgment-urls";
 import type { QualityAssessment } from "../shared/quality-assessment";
 import { db, pool, dbAvailable, type DatabaseTransaction } from "./db";
 import { loadPendingCitationMentions } from "./pending-citations";
-import { assessJudgmentIdentity, judgmentPdfUrl, citationIdentifiesJudgment, citationCanLinkDirectly, citationSection, resolveJudgment, splitCitations } from "./citation-verify";
+import { verifiedJudgmentTitle, assessJudgmentIdentity, judgmentPdfUrl, citationIdentifiesJudgment, citationCanLinkDirectly, citationSection, resolveJudgment, splitCitations } from "./citation-verify";
 import { clearSitemapCache } from "./sitemap";
 import { triggerGoogleIndexing } from "./services/google-indexing";
 import {
@@ -2248,7 +2248,7 @@ export class DatabaseStorage implements IStorage {
       citationPage: Number.isInteger(row.page) && row.page > 0 ? row.page : null,
       citationRole: "primary" as const,
       court: courtStr,
-      title: cleanCaseTitle(titleStr),
+      title: verifiedJudgmentTitle({citation,title:dbTitleRaw||titleStr,court:courtStr,opening:fullTextStr,textStatus:row.textStatus}),
       summary: summaryStr,
       decisionDate: row.decisionDate || null,
       bench: row.bench || null,
@@ -6303,7 +6303,7 @@ export async function applyJudgmentTextIntegrity<T extends Record<string, any>>(
     if (check.identityConflict || (!hasText && !pdfUrl)) continue;
     out.push({
       ...row,
-      citation: source.citation, title: source.title, court: source.court || "",
+      citation: source.citation, title: verifiedJudgmentTitle(source), court: source.court || "",
       summary: hasText ? extractSubstantiveSummary(source.opening) : "",
       pdfUrl,
       textIntegrity: (check.textIntegrity === "own" ? "own" : "unverified") as JudgmentTextIntegrity,

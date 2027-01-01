@@ -181,3 +181,12 @@ test("only verified search crawlers at the trusted IP omit daily caps; burst pro
     }
   }
 });
+
+
+test('MCP burst automatically waits for a slot and consumes its budget only once',async()=>{
+ let consumed=0;const limiter=createJudgmentTrafficLimiter({consume:async buckets=>{consumed++;return new Set(buckets.map(b=>b.key));},isBanned:async()=>false});
+ const req=()=>Object.assign(request('','/api/mcp','192.0.2.1','POST'),{mcpUserId:'lawyer',body:{method:'tools/call',params:{name:'search_case_law'}}});
+ const first=response(),second=response(),third=response();await limiter(req(),first as any,()=>{});await limiter(req(),second as any,()=>{});
+ let called=false;const pending=limiter(req(),third as any,()=>{called=true;});assert.equal(consumed,2);assert.equal(called,false);
+ first.emit('finish');await pending;assert.equal(called,true);assert.equal(consumed,3);assert.equal(third.statusCode,200);second.emit('finish');third.emit('finish');
+});
