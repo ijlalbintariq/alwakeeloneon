@@ -452,6 +452,7 @@ export const JudgmentReader: React.FC<JudgmentReaderProps> = ({
                   currentTitle={judgment.title}
                   citationsMade={edges.made}
                   citationsReceived={edges.received}
+                  initialCitingPage={judgment.citations?.receivedPage}
                   onSelectJudgment={onSelectJudgment}
                 />
               );

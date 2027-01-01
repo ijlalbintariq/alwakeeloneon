@@ -1,3 +1,4 @@
+import { registerCitingCasesRoute } from "./citing-cases";
 import { judgmentTrafficLimiter, allowMcpJudgmentRequest } from "./middleware/rate-limiter";
 import { reviewOutputQuality } from "./output-quality";
 import { renderMcpPublicInfo } from "./mcp-public-info";
@@ -12770,9 +12771,30 @@ RAG POLICY (STRICT):
     }
   });
 
+  registerCitingCasesRoute(app);
+
+  async function readerDetailWithSavedSummary(detail: any) {
+    const safe = await protectJudgmentDetail(detail);
+    if (safe.textIntegrity !== 'own') return safe;
+    const { getSavedJudgmentSummary } = await import('./saved-judgment-research');
+    return { ...safe, ratioDecidendi: await getSavedJudgmentSummary(safe.id).catch(() => null) };
+  }
+
+  app.get('/api/judgments/:id/citation-note', async (req, res) => {
+    if (!getUserId(req)) return res.sendStatus(401);
+    const id = String(req.params.id || ''), linkId = Number(req.query.linkId);
+    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) || !Number.isSafeInteger(linkId) || linkId < 1) return res.sendStatus(400);
+    res.setHeader('Cache-Control','private, no-store');
+    try {
+      const { getSavedCitationNote } = await import('./saved-judgment-research');
+      return res.json({ note: await getSavedCitationNote(id,linkId) });
+    } catch { return res.status(503).json({ message: 'The citation note is temporarily unavailable.' }); }
+  });
+
   app.get("/api/judgments/:id", async (req, res) => {
     const userId = getUserId(req);
     if (!userId) return res.sendStatus(401);
+    res.setHeader('Cache-Control', 'private, no-store');
     try {
       let id = String(req.params.id || "").trim();
       try {
@@ -12789,7 +12811,7 @@ RAG POLICY (STRICT):
       if (isUUID) {
         const judgment = await storage.getJudgmentDetail(id);
         if (!judgment) return res.status(404).json({ message: "Judgment not found" });
-        return res.json(await protectJudgmentDetail(judgment));
+        return res.json(await readerDetailWithSavedSummary(judgment));
       }
 
       if (isNumeric) {
@@ -12799,7 +12821,7 @@ RAG POLICY (STRICT):
         const linked = caseLawEntry.citation ? await resolveJudgment(caseLawEntry.citation, { id: judgments.id }) : undefined;
         if (linked) {
           const detail = await storage.getJudgmentDetail(linked.id);
-          if (detail) return res.json(await protectJudgmentDetail(detail));
+          if (detail) return res.json(await readerDetailWithSavedSummary(detail));
         }
 
         return res.json({
@@ -12824,7 +12846,7 @@ RAG POLICY (STRICT):
 
       if (foundJudgment) {
         const detail = await storage.getJudgmentDetail(foundJudgment.id);
-        if (detail) return res.json(await protectJudgmentDetail(detail));
+        if (detail) return res.json(await readerDetailWithSavedSummary(detail));
       }
 
       // Look up in case_law table by citation or title
@@ -12902,9 +12924,9 @@ RAG POLICY (STRICT):
 
       const integrity = assessJudgmentIdentity(row);
       if (integrity.textIntegrity !== "own") return res.status(409).json({ message: integrity.textWarning, ...integrity });
-      const { getSavedJudgmentResearch } = await import("./saved-judgment-research");
-      const saved = await getSavedJudgmentResearch(id);
-      if (saved.summary) return res.json(saved.summary);
+      const { getSavedJudgmentSummary } = await import("./saved-judgment-research");
+      const savedSummary = await getSavedJudgmentSummary(id);
+      if (savedSummary) return res.json(savedSummary);
       const sourceHash = crypto.createHash("sha256").update(JSON.stringify([row.citation, row.title, row.court, row.body_hash])).digest("hex");
       // Old summaries have no source binding and must be regenerated.
       if (row.ai_summary) {

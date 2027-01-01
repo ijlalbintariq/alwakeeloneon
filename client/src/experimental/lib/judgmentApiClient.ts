@@ -52,6 +52,7 @@ export interface UnifiedJudgmentResult {
   pdfUrl?: string | null;
 }
 
+import type { CitingCasesPage } from '@shared/citing-cases';
 export interface JudgmentDetailData {
   id: string;
   citation: string;
@@ -74,6 +75,7 @@ export interface JudgmentDetailData {
   citations: {
     made: PrecedentCitationItem[];
     received: PrecedentCitationItem[];
+    receivedPage?: CitingCasesPage;
   };
 }
 
@@ -552,6 +554,7 @@ export async function getJudgmentDetail(
           citations: {
             made: graphEdges.made,
             received: graphEdges.received,
+            receivedPage: data.citations?.receivedPage,
           },
         };
       }

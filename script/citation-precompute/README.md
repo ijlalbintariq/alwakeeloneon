@@ -1,13 +1,14 @@
 # Independent citation precomputation (incoming / "cited by")
 
-This feature is separate from the running application. It adds new tables and
-a command. It does not change the website, the reader UI, the MCP, existing
-APIs or the spending rules.
+The command remains independent and writes its own tables only with explicit
+flags. Its pure classifier is now also reused by the verified, paginated
+citing-case reader. That reader does not require these tables or a migration.
+See `script/vps/ops/citing-cases/README.md` for the current app integration.
 
 ## Problem it records
 
-The reader hides an incoming citation link when a strict check fails, and it
-checks only the first 25 incoming rows. This feature computes the same check
+The previous reader hid an incoming citation link when a strict check failed,
+and checked only the first 25 incoming rows. This command computes the check
 for every incoming row and stores the result: `confirmed`, or `unconfirmed`
 with a reason. Nothing is hidden.
 
@@ -20,7 +21,8 @@ with a reason. Nothing is hidden.
 - `script/citation-precompute/README.md` — this file.
 - `tests/unit/citation-precompute-incoming.test.ts` — unit tests.
 
-No existing file is modified.
+The original independent-command commit modified no existing files. The later
+reader integration changes the app separately and preserves this command.
 
 ## Use (from the Web repo root)
 
@@ -72,8 +74,8 @@ DROP TABLE IF EXISTS citation_precompute_runs;
 Or, in Git, delete the `feature/citation-precompute` branch. The main branch
 was not changed.
 
-## Not done on purpose (needs your approval)
+## Separate app integration
 
-- Showing these rows in the reader (`server/storage.ts`, `PrecedentGraph.tsx`).
-- Any public API or MCP change.
-- Any background timer on a server.
+The reader now uses the shared classifier directly with counts and pagination.
+It does not read these precomputation tables. No background timer or migration
+is required for the reader, and this command still does not change spending.

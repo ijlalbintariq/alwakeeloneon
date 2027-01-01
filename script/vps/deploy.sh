@@ -30,28 +30,7 @@ docker build -f "$context/script/vps/Dockerfile" \
 docker tag "$previous" alwakeelo-web:before-github-release
 docker tag "$tag" alwakeelo-web:stage
 
-cd "/data/coolify/services/$service"
-healthy() {
-  local expected=$1
-  local response
-  for attempt in $(seq 1 24); do
-    if response=$(curl -fsS --max-time 3 http://127.0.0.1:15000/health 2>/dev/null) \
-      && python3 -c 'import json,sys; d=json.loads(sys.argv[1]); sys.exit(not (d.get("ok") is True and (not sys.argv[2] or d.get("commit")==sys.argv[2])))' "$response" "$expected"; then
-      printf '%s\n' "$response"
-      return 0
-    fi
-    sleep 2
-  done
-  return 1
-}
-
-if docker compose up -d --no-deps --force-recreate --pull never web \
-  && healthy "$release"; then
-  printf '%s\n' "$release" > "$root/deployed-github-revision.tmp"
-  mv "$root/deployed-github-revision.tmp" "$root/deployed-github-revision"
-else
-  docker tag "$previous" alwakeelo-web:stage
-  docker compose up -d --no-deps --force-recreate --pull never web
-  healthy ""
-  exit 1
-fi
+# Coolify pins an exact image in Compose. Persist that pin as well as building the tag.
+git -C "$repo" show "$release:script/vps/deploy-pinned.py" > "$root/deploy-pinned.py.tmp"
+mv "$root/deploy-pinned.py.tmp" "$root/deploy-pinned.py"
+/opt/alwakeelo/venv/bin/python "$root/deploy-pinned.py" "$release"

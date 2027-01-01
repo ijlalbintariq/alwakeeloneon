@@ -1,3 +1,5 @@
+import { getVerifiedCitingCases, citingCasesPage } from "./citing-cases";
+import type { CitingCasesPage } from "../shared/citing-cases";
 import { JudgmentDetailCache } from "./judgment-detail-cache";
 import { canonicalPointerSharesSource } from "./legacy-judgment-urls";
 import type { QualityAssessment } from "../shared/quality-assessment";
@@ -204,6 +206,7 @@ export type JudgmentDetail = {
   citations: {
     made: JudgmentCitationLink[];
     received: JudgmentCitationLink[];
+    receivedPage?: CitingCasesPage;
     truncated?: boolean;
   };
 };
@@ -3380,28 +3383,24 @@ export class DatabaseStorage implements IStorage {
       .orderBy(treatmentPriority, citationLinks.id)
       .limit(26);
 
-    const receivedBase = await db.select({
-      id: citationLinks.id,
-      citationType: treatment,
-      contextExcerpt: sql<string>`left(${citationLinks.contextExcerpt}, 1000)`,
-      citationText: sql<string>`left(${citationLinks.citationText}, 500)`,
-      linkedJudgmentId: citationLinks.sourceJudgmentId,
-    })
-      .from(citationLinks)
-      .where(eq(citationLinks.targetJudgmentId, id))
-      .orderBy(treatmentPriority, citationLinks.id)
-      .limit(26);
-
-    const citationsTruncated = madeBase.length > 25 || receivedBase.length > 25;
+    let receivedPage: CitingCasesPage | undefined;
+    try {
+      const incoming = await getVerifiedCitingCases(id);
+      receivedPage = incoming ? citingCasesPage(incoming) : undefined;
+    } catch {
+      // A citation-index failure must not hide the judgment text. The graph can retry separately.
+      console.warn('[Citing cases] Initial page unavailable');
+    }
+    const citationsTruncated = madeBase.length > 25 || !!receivedPage?.nextOffset;
     const pending = await loadPendingCitationMentions(id, 25);
     const unresolvedMentions = pending.mentions.map(({ id, citation, evidenceQuote }) => ({
       id: -id, citationText: citation, contextExcerpt: evidenceQuote,
       citationType: "referred_to", linkedJudgmentId: null, linkedCitation: null, linkedTitle: null,
     }));
-    madeBase.splice(25); receivedBase.splice(25);
+    madeBase.splice(25);
     const linkedIds = Array.from(
       new Set(
-        [...madeBase, ...receivedBase]
+        madeBase
           .map((item) => item.linkedJudgmentId)
           .filter((item): item is string => typeof item === "string" && item.length > 0),
       ),
@@ -3446,19 +3445,7 @@ export class DatabaseStorage implements IStorage {
       };
     });
 
-    const received = receivedBase.filter((item: typeof receivedBase[number]) => linkedMap.has(item.linkedJudgmentId)
-      && citationCanLinkDirectly(item.citationText) && citationIdentifiesJudgment(item.citationText, { citation: row.citation, court: row.courtName || row.courtSnapshot })).map((item: typeof receivedBase[number]) => {
-      const linked = item.linkedJudgmentId ? linkedMap.get(item.linkedJudgmentId) : undefined;
-      return {
-        id: item.id,
-        citationType: item.citationType,
-        contextExcerpt: item.contextExcerpt,
-        citationText: item.citationText,
-        linkedJudgmentId: item.linkedJudgmentId,
-        linkedCitation: linked?.citation || null,
-        linkedTitle: linked?.title || null,
-      };
-    });
+    const received = receivedPage?.items || [];
 
     return {
       id: row.id,
@@ -3478,7 +3465,7 @@ export class DatabaseStorage implements IStorage {
       fullText: row.fullText,
       formattedText: row.hasFormattedText ? row.fullText : null,
       pdfUrl: row.pdfUrl,
-      citations: { made: [...made, ...unresolvedMentions], received,
+      citations: { made: [...made, ...unresolvedMentions], received, receivedPage,
         truncated: citationsTruncated || pending.total > unresolvedMentions.length },
     };
   }

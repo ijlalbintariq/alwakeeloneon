@@ -32,6 +32,9 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { PrecedentCitationItem } from "./OverruledAlertBanner";
 import { generateAndDownloadCourtPdf } from "@/experimental/lib/judgmentPdfGenerator";
+import type { CitingCasesPage } from '@shared/citing-cases';
+import { useCitingCases } from '../../lib/useCitingCases';
+import { CitationReading } from './CitationReading';
 
 interface PrecedentGraphProps {
   currentCitation: string;
@@ -40,6 +43,7 @@ interface PrecedentGraphProps {
   identityVerified?: boolean;
   citationsMade: PrecedentCitationItem[];
   citationsReceived: PrecedentCitationItem[];
+  initialCitingPage?: CitingCasesPage;
   onSelectJudgment?: (judgmentId: string) => void;
 }
 
@@ -49,7 +53,8 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
   currentTitle,
   identityVerified,
   citationsMade,
-  citationsReceived,
+  citationsReceived: initialCitationsReceived,
+  initialCitingPage,
   onSelectJudgment,
 }) => {
   const { toast } = useToast();
@@ -60,6 +65,8 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
   const arrowId = useId().replace(/:/g, "");
   const [selectedNode, setSelectedNode] = useState<PrecedentCitationItem | null>(null);
   const [graphSearchQuery, setGraphSearchQuery] = useState<string>("");
+  const citing = useCitingCases(currentJudgmentId, initialCitingPage, initialCitationsReceived, graphSearchQuery, selectedFilter);
+  const citationsReceived = citing.items;
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -209,7 +216,8 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
     });
   }, [citationsReceived, selectedFilter, graphSearchQuery]);
 
-  const totalCitations = citationsMade.length + citationsReceived.length;
+  const totalCitations = citationsMade.length + (citing.page?.totalVerified ?? citationsReceived.length);
+  const graphReceived = filteredReceived.slice(0, 25);
 
   useEffect(() => {
     if (!selectedKey) return;
@@ -256,7 +264,7 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
       `Anchor Precedent: ${currentCitation}`,
       `Title: ${currentTitle}`,
       `Generated: ${new Date().toLocaleString("en-PK")}`,
-      `Total Citation Links: ${totalCitations}`,
+      `Citation links: ${totalCitations}; citing cases loaded: ${citationsReceived.length}`,
       ``,
       `--- OUTBOUND AUTHORITIES (CITED BY THIS BENCH: ${citationsMade.length}) ---`,
     ];
@@ -486,12 +494,20 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
         <p role="status" className="text-xs text-slate-500">No citation links match the current filters.</p>
       )}
 
+      <div className="space-y-2 text-xs" aria-label="Verified citing cases">
+        {citing.loading && <p role="status">Loading verified citing cases…</p>}
+        {citing.page && <p>{citing.page.totalVerified.toLocaleString()} verified citing cases · {citationsReceived.length.toLocaleString()} shown{(graphSearchQuery.trim() || selectedFilter !== 'all') ? ` · ${citing.page.totalMatching.toLocaleString()} match the filters` : ''}</p>}
+        {citing.error && <p role="alert">{citing.error} <button type="button" className="underline" onClick={citing.refresh}>Refresh citing cases</button></p>}
+        {citing.page?.nextOffset != null && <button type="button" disabled={citing.loading} className="rounded border px-3 py-2 disabled:opacity-50" onClick={() => { setActiveTab('list'); void citing.loadMore(); }}>Load more citing cases</button>}
+        {citing.page && citing.page.totalVerified === 0 && !citing.loading && <p>{citing.page.reason === 'identity_unverified' ? 'Citing cases cannot be shown until this judgment’s identity is verified.' : citing.page.reason === 'no_verified_cases' ? 'References are recorded, but no citing cases currently pass source verification.' : 'No citing cases are recorded for this judgment yet.'}</p>}
+        {(citing.page?.totalMatching || 0) > 25 && activeTab === 'graph' && <p>The graph shows up to 25 matching citing cases. Use the list to see more.</p>}
+      </div>
       <p className="text-xs text-muted-foreground">Coverage is partial. Review the citing passage before relying on a treatment label.</p>
 
-      {totalCitations === 0 ? (
+      {totalCitations === 0 && !citing.loading && !citing.error ? (
         <div className="py-12 text-center space-y-2 text-[#64748B] dark:text-[#94A3B8] dark:text-[#475569] bg-[#F8FAFC] dark:bg-[#0B131E] rounded-2xl border border-[#E2E8F0] dark:border-[#1E2D44] p-6">
           <Layers className="w-8 h-8 mx-auto text-[#CBD5E1]" />
-          <p className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">{identityVerified === false ? "Citation links are unavailable while judgment identity is unconfirmed." : "No links found in the current citation index."}</p>
+          <p className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">{graphSearchQuery.trim() || selectedFilter !== 'all' ? 'No citation links match the current filters.' : identityVerified === false ? "Citation links are unavailable while judgment identity is unconfirmed." : citing.page?.reason === 'no_verified_cases' ? 'Stored references need source verification.' : "No links found in the current citation index."}</p>
         </div>
       ) : activeTab === "graph" ? (
         /* Visual Interactive Graph */
@@ -554,7 +570,7 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
 
             {/* SVG Network Graph Visualization */}
             {(() => {
-              const maxNodes = Math.max(5, filteredMade.length, filteredReceived.length);
+              const maxNodes = Math.max(5, filteredMade.length, graphReceived.length);
               const svgHeight = Math.max(360, maxNodes * 56 + 100);
               const centerY = svgHeight / 2;
               return (
@@ -697,10 +713,10 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
                   fontWeight="bold"
                   fontFamily="monospace"
                 >
-                  CITED IN ({filteredReceived.length}) →
+                  CITED IN ({graphReceived.length}) →
                 </text>
-                {filteredReceived.map((item, idx) => {
-                  const y = (centerY - (filteredReceived.length * 56) / 2) + 28 + idx * 56;
+                {graphReceived.map((item, idx) => {
+                  const y = (centerY - (graphReceived.length * 56) / 2) + 28 + idx * 56;
                   const x = 660;
                   const badge = treatmentBadge(item.citationType);
                   const key = `received:${item.id}:${getPrecedentTarget(item)}`;
@@ -850,6 +866,7 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
                 </div>
               </div>
 
+              <CitationReading judgmentId={currentJudgmentId} linkId={Number(selectedNode.id)} />
               {selectedNode.linkedTitle && (
                 <p className="text-xs text-[#0F172A] dark:text-[#F8FAFC] font-bold">{selectedNode.linkedTitle}</p>
               )}
@@ -927,7 +944,7 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
             {/* Citations Received */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC] px-1">
-                <span>Cited by ({filteredReceived.length})</span>
+                <span>Cited by ({citing.page?.totalMatching ?? filteredReceived.length})</span>
               </div>
               <div className="space-y-2 max-h-80 overflow-y-auto custom-scrollbar">
                 {filteredReceived.length === 0 ? (

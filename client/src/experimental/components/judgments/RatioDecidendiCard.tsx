@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Sparkles,
   CheckCircle2,
@@ -19,6 +19,8 @@ export interface JudgmentSummaryData {
   significance: string;
   provenance?: string;
   flags?: string[];
+  evidence?: string[];
+  sourceConflicts?: string[];
 }
 
 interface RatioDecidendiCardProps {
@@ -35,9 +37,11 @@ export const RatioDecidendiCard: React.FC<RatioDecidendiCardProps> = ({
   const [summary, setSummary] = useState<JudgmentSummaryData | null>(ratioDecidendi || null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const requestVersion = useRef(0);
 
   const fetchSummary = async (signal?: AbortSignal) => {
     if (!judgmentId) return;
+    const version = ++requestVersion.current;
 
     setLoading(true);
     setError(null);
@@ -51,17 +55,19 @@ export const RatioDecidendiCard: React.FC<RatioDecidendiCardProps> = ({
         throw new Error(errPayload.message || `Server returned ${res.status}`);
       }
       const data = (await res.json()) as JudgmentSummaryData;
-      if (!signal?.aborted) setSummary(data);
+      if (!signal?.aborted && requestVersion.current === version) setSummary(data);
     } catch (err: any) {
-      if (signal?.aborted) return;
+      if (signal?.aborted || requestVersion.current !== version) return;
       console.warn("Ratio decidendi fetch failed:", err);
       setError(err?.message || "Failed to load Ratio Decidendi summary.");
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      if (!signal?.aborted && requestVersion.current === version) setLoading(false);
     }
   };
 
   useEffect(() => {
+    requestVersion.current++;
+    setLoading(false);
     const controller = new AbortController();
     setSummary(ratioDecidendi || null);
     setError(null);
@@ -70,7 +76,7 @@ export const RatioDecidendiCard: React.FC<RatioDecidendiCardProps> = ({
     } else {
       fetchSummary(controller.signal);
     }
-    return () => controller.abort();
+    return () => { requestVersion.current++; controller.abort(); };
   }, [judgmentId, ratioDecidendi]);
 
   return (
@@ -112,7 +118,7 @@ export const RatioDecidendiCard: React.FC<RatioDecidendiCardProps> = ({
       {loading && !summary ? (
         <div className="py-8 flex flex-col items-center justify-center gap-2 text-[#64748B] dark:text-[#94A3B8] dark:text-[#475569] font-mono text-xs">
           <Loader2 className="w-5 h-5 text-[#105B38] animate-spin" />
-          <span>Synthesizing Ratio Decidendi & Key Holdings...</span>
+          <span>Loading saved analysis…</span>
         </div>
       ) : error && !summary ? (
         <div className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-[#0B131E] border border-[#E2E8F0] dark:border-[#1E2D44] text-xs text-[#64748B] dark:text-[#94A3B8] dark:text-[#475569] flex items-center justify-between gap-3">
@@ -143,6 +149,8 @@ export const RatioDecidendiCard: React.FC<RatioDecidendiCardProps> = ({
             </div>
           )}
 
+          {!!summary.sourceConflicts?.length && <div className="text-xs space-y-1" role="note"><p>Check these source issues before relying on the summary:</p>{summary.sourceConflicts.map((issue,index)=><p key={index}>{issue}</p>)}</div>}
+          {!!summary.evidence?.length && <details className="text-xs space-y-2"><summary className="cursor-pointer font-semibold">Supporting passages</summary>{summary.evidence.map((quote,index)=><blockquote key={index} className="border-l-2 pl-3 whitespace-pre-wrap">{quote}</blockquote>)}</details>}
           {/* Legal Principles */}
           {summary.legalPrinciples && summary.legalPrinciples.length > 0 && (
             <div className="space-y-2">
