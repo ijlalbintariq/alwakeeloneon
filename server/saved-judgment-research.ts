@@ -52,14 +52,7 @@ export async function getSavedCitationNote(root: string, linkId: number) {
 
 export async function getSavedJudgmentResearch(id: string) {
   const row = await savedNoteRow(id);
-  const audit = await pool.query(`SELECT a.id,a.kind,a.state,a.proposal,a.evidence_checked,a.error,
-    l.source_judgment_id AS "sourceJudgmentId",l.target_judgment_id AS "targetJudgmentId"
-    FROM citation_links l JOIN citation_audit_proposals a ON a.id='link:'||l.id::text
-    WHERE l.source_judgment_id=$1 OR l.target_judgment_id=$1 ORDER BY a.id LIMIT 100`, [id]);
-  const jobs = await pool.query('SELECT job,states,attempts,accounted_usd FROM research_job_status ORDER BY job');
   const identityOwn = row?.is_active === true && assessJudgmentIdentity(row).textIntegrity === 'own';
   return { summary: identityOwn ? savedNoteSummary(row,row?.current_hash) : null,
-    noteStatus: !row?.judgment_id ? 'not_available' : row.source_sha256 !== row.current_hash ? 'source_changed' : row.state,
-    auditProposals: audit.rows, auditCoverage: 'up_to_100_link_proposals', jobs: jobs.rows,
     note: 'Saved AI drafts and audit proposals are not human-approved findings. They do not replace source text or change citation treatment labels. No AI generation is performed by this read.' };
 }
