@@ -184,7 +184,7 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
     setSelectedNode(null); setSelectedKey(null);
     setSelectedFilter("all"); setGraphSearchQuery("");
     setZoomLevel(1); setPanOffset({ x: 0, y: 0 }); setIsFullscreen(false);
-  }, [currentCitation]);
+  }, [currentCitation, currentJudgmentId]);
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -478,12 +478,13 @@ export const PrecedentGraph: React.FC<PrecedentGraphProps> = ({
         </div>
       </div>
 
-      {totalCitations > 0 && (
+      {(totalCitations > 0 || !!graphSearchQuery.trim()) && (
             <div className="relative w-full sm:w-64">
               <Search className="w-3.5 h-3.5 text-[#94A3B8] dark:text-[#475569] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={graphSearchQuery}
+                maxLength={200}
                 onChange={(e) => setGraphSearchQuery(e.target.value)}
                 placeholder="Filter graph nodes by citation/title..."
                 className="w-full h-8 pl-8 pr-3 rounded-lg bg-[#F8FAFC] dark:bg-[#0B131E] border border-[#E2E8F0] dark:border-[#1E2D44] text-xs text-[#0F172A] dark:text-[#F8FAFC] placeholder:text-[#94A3B8] dark:text-[#475569] focus:outline-none focus:border-[#105B38]"

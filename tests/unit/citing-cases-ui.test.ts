@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import React,{act} from 'react';import {JSDOM} from 'jsdom';
 import {PrecedentGraph} from '../../client/src/experimental/components/judgments/PrecedentGraph';
+import {Simulate} from 'react-dom/test-utils';
 const id='00000000-0000-4000-8000-000000000001';
 const item=(i:number)=>({id:i,citationType:'referred_to',citationText:'2024 SCMR 1',linkedJudgmentId:`00000000-0000-4000-8000-${String(i+10).padStart(12,'0')}`,linkedCitation:`2025 SCMR ${i}`,linkedTitle:`Case ${i}`,contextExcerpt:null});
 const page=(start:number,end:number)=>({items:Array.from({length:end-start},(_,n)=>item(start+n)),totalVerified:55,totalMatching:55,nextOffset:end<55?end:null,version:'v1',reason:null});
@@ -20,6 +21,12 @@ test('actual graph shows verified count, loads every page once, keeps SVG bounde
   const graphButton=document.querySelector<HTMLButtonElement>('button[title="Interactive Visual Network Graph"]')!;
   await act(async()=>graphButton.click());
   assert.equal(document.querySelectorAll('[data-graph-node]').length,25);
+  globalThis.fetch=(async()=>{throw Error('Temporary connection failure');}) as typeof fetch;
+  await act(async()=>Simulate.change(document.querySelector('input')!,{target:{value:'missing query'}} as any));
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,300));});
+  assert.match(document.querySelector('[role="alert"]')?.textContent||'',/Temporary connection failure/);
+  assert.equal(document.querySelector<HTMLInputElement>('input')?.value,'missing query');
+  assert.equal(document.querySelector<HTMLInputElement>('input')?.maxLength,200);
   await act(async()=>root.render(render('00000000-0000-4000-8000-000000000002',{...page(0,0),totalVerified:0,totalMatching:0,nextOffset:null,version:'v2',reason:'no_stored_links'} as any)));
   assert.match(document.body.textContent||'',/No citing cases are recorded/);assert.doesNotMatch(document.body.textContent||'',/55 verified/);
  } finally {await act(async()=>root.unmount());globalThis.fetch=original;dom.window.close();}
