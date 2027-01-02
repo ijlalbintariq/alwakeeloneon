@@ -106,5 +106,5 @@ export async function retrieveLibraryCaseLaw(opts: { query: string; limit?: numb
   const review=opts.reviewRelevance ? await (dependencies?.review||reviewCaseRelevance)(intent,ranked.slice(0,Math.min(25,Math.max(10,limit)))) : undefined;
   const reviewed=review?.status==='checked';
   return {rows:(reviewed?review.rows:ranked).slice(0,limit) as unknown as CaseLaw[],topicsDetected:[],retrievalStrategy:'source-discovery' as const,
-    relevanceReviewed:reviewed,relevanceReviewStatus:review?.status||(opts.reviewRelevance?'unavailable':'not-requested'),relevanceWarning:opts.reviewRelevance&&!reviewed&&review?.status!=='not-required'?'Relevance review unavailable. These source-verified results are unfiltered research leads; check the original for the requested issue.':undefined};
+    relevanceReviewed:reviewed,relevanceReviewStatus:review?.status||(opts.reviewRelevance?'unavailable':'not-requested'),relevanceWarning:reviewed&&review?.withheld?'Some candidate cases could not be reviewed and were withheld. Returned results passed relevance review.':opts.reviewRelevance&&!reviewed&&review?.status!=='not-required'?'Relevance review unavailable. These source-verified results are unfiltered research leads; check the original for the requested issue.':undefined};
 }

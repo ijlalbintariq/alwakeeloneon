@@ -4,6 +4,10 @@ import { mergeSourceRanks, retrieveLibraryCaseLaw } from '../../server/library-s
 
 const a = {judgmentId:'a',title:'First case',citation:'2020 SCMR 10'};
 const b = {judgmentId:'b',title:'Second case',citation:'2021 SCMR 20'};
+test('incomplete review returns only explicitly validated cases and discloses omissions',async()=>{
+ const result=await retrieveLibraryCaseLaw({query:'legal principle',limit:2,reviewRelevance:true},{catalog:async()=>[a,b],dense:async()=>[],review:async()=>({rows:[a],status:'checked',withheld:1})});
+ assert.deepEqual(result.rows,[a]);assert.equal(result.relevanceReviewed,true);assert.match(result.relevanceWarning||'',/withheld/);
+});
 test('repeated chunks cannot add votes or consume result slots',()=>{
   assert.deepEqual(mergeSourceRanks([a,b],[b,b,b,a],'bail',5).map(row=>row.judgmentId),['a','b']);
   assert.deepEqual(mergeSourceRanks([a,b],[b,b,a],'Second case',1),[b]);

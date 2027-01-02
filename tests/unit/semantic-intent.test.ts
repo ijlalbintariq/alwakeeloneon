@@ -401,6 +401,11 @@ test('incomplete relevance selection retries only omitted candidates once, prese
    return {choices:[{message:{content:JSON.stringify({decisions:indices.map(index=>({index,relevant:true,...outcome,confidence:0.95,evidence:candidates[index].summary}))})}}]};
   }) as any;
   const result=await reviewCaseRelevance(intent,rows);assert.equal(calls,2);assert.equal(result.status,'checked');assert.deepEqual(result.rows,rows);
+  calls=0;client.chat.completions.create=(async(params:any)=>{
+   const candidates=JSON.parse(params.messages[1].content).candidates;calls++;
+   return {choices:[{message:{content:JSON.stringify({decisions:calls===1?[{index:0,relevant:true,...outcome,confidence:0.95,evidence:candidates[0].summary}]:[]})}}]};
+  }) as any;
+  const partial=await reviewCaseRelevance(intent,rows);assert.equal(partial.status,'checked');assert.deepEqual(partial.rows,[rows[0]]);assert.equal(partial.withheld,2);assert.equal(calls,2);
   calls=0;client.chat.completions.create=(async()=>{calls++;return {choices:[{message:{content:'{"decisions":[]}'}}]};}) as any;
   assert.equal((await reviewCaseRelevance(intent,rows)).status,'unavailable');assert.equal(calls,2);
  }finally{client.chat.completions.create=original;}

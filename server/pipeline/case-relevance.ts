@@ -13,12 +13,13 @@ const decisionSchema = z.object({decisions:z.array(z.object({
 })).max(25)});
 
 /** A model selects only supplied records; it cannot introduce a new case or change its identity. */
-export async function reviewCaseRelevance<T extends {title?:string;summary?:string;citation?:string;court?:string;sourceDisposition?:string;sourceOpening?:string}>(intent:QueryIntent, candidates:T[]):Promise<{rows:T[];status:"checked"|"unavailable"|"not-required"}> {
+export async function reviewCaseRelevance<T extends {title?:string;summary?:string;citation?:string;court?:string;sourceDisposition?:string;sourceOpening?:string}>(intent:QueryIntent, candidates:T[]):Promise<{rows:T[];status:"checked"|"unavailable"|"not-required";withheld?:number}> {
   if (!intent.needsCaseLaw || !candidates.length) return {rows:[],status:"not-required"};
   if (intent.type === "citation-lookup") return {rows:candidates,status:"not-required"};
   const bounded = candidates.slice(0,25);
   const requiresOutcome=/\b(?:cases?|judgments?|decisions?|precedents?|authorities|rulings?)\b[\s\S]{0,200}\b(?:allow(?:ing|ed)|grant(?:ing|ed)|dismiss(?:ing|ed)|refus(?:ing|ed)|quash(?:ing|ed)|upheld|set aside)\b/i.test(intent.raw);
   try {
+    let withheld=0;
     const reviewBatch = async (batch: T[], repairMissing=true):Promise<T[]> => {
       const evidencePassages=batch.map(row=>(row.summary||'').slice(0,2400).split(/\n\s*\n/).map(text=>text.trim())
         .filter(text=>text.length>=16&&matchesFocusedIssue(intent.raw,text)).slice(0,8));
@@ -44,7 +45,7 @@ export async function reviewCaseRelevance<T extends {title?:string;summary?:stri
         seen.add(item.index);
       }
       const missing=batch.filter((_row,index)=>!seen.has(index));
-      if(missing.length&&!repairMissing)throw new Error("Incomplete relevance review");
+      if(!repairMissing)withheld+=missing.length;
       const normalize = (value:string) => value.toLowerCase().replace(/\s+/g," ").trim();
       const accepted = new Set(parsed.decisions.filter(item => {
         const selected=typeof item.evidenceIndex==='number'?(evidencePassages[item.index][item.evidenceIndex]||''):item.evidence;
@@ -55,13 +56,14 @@ export async function reviewCaseRelevance<T extends {title?:string;summary?:stri
         return item.relevant && item.confidence >= 0.7 && evidence.length >= 16 &&
           outcomeValid&&matchesFocusedIssue(intent.raw,selected)&&normalize((batch[item.index].summary || "").slice(0,2400)).includes(evidence);
       }).map(item=>item.index));
-      const repaired=new Set(missing.length?await reviewBatch(missing,false):[]);
+      const repaired=new Set(missing.length&&repairMissing?await reviewBatch(missing,false):[]);
       return batch.filter((row,index)=>accepted.has(index)||repaired.has(row));
     };
     // Smaller independent reviews avoid truncating the all-candidate JSON response.
     const batches: T[][] = [];
     for (let offset=0; offset<bounded.length; offset+=5) batches.push(bounded.slice(offset,offset+5));
-    return {rows:(await Promise.all(batches.map(batch=>reviewBatch(batch)))).flat(),status:"checked"};
+    const rows=(await Promise.all(batches.map(batch=>reviewBatch(batch)))).flat();
+    return {rows,status:withheld&&!rows.length?"unavailable":"checked",...(withheld?{withheld}:{})};
   } catch (error: any) {
     console.warn("[CaseRelevance] Review unavailable", {name:error?.name, code:error?.code, status:error?.status,
       fields:error?.issues?.map((issue: any)=>({path:issue.path,code:issue.code})),
