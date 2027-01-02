@@ -22,7 +22,9 @@ test('absence-of-inquiry requests reject generic back pay and an inquiry that ac
  const generic={title:'QA back pay',summary:'Reinstatement was granted with back benefits.'};
  const held={title:'QA defective inquiry',summary:'A domestic enquiry was held. Dismissal was set aside on technical grounds, with back benefits.'};
  const absent={title:'QA no inquiry',summary:'Dismissal without a domestic enquiry was unlawful; reinstatement and back benefits were considered.'};
- assert.deepEqual(rankSourceCandidates([generic,held,absent],'Industrial Relations Act reinstatement back benefits dismissal without domestic inquiry'),[absent]);
+ const citing={title:'QA citing a different case',summary:'In a cited decision, dismissal was without enquiry. In this peculiar case, the enquiry has been conducted properly. Back benefits were considered.'};
+ const noDefect={title:'QA inquiry upheld',summary:'There was no procedural defect in the domestic inquiry. Back benefits were refused.'};
+ assert.deepEqual(rankSourceCandidates([generic,held,citing,noDefect,absent],'Industrial Relations Act reinstatement back benefits dismissal without domestic inquiry'),[absent]);
  assert.equal(rankSourceCandidates([held],'Industrial Relations Act reinstatement after defective inquiry')[0],held);
 });
 test('security-cheque searches withhold generic bail and compromise cases before the result cap',()=>{

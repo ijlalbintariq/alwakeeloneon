@@ -46,6 +46,17 @@ test("MCP search title, source link and detail remain bound to the same judgment
   }
 });
 
+test("MCP detail returns the same source-qualified PLD citation as search", async () => {
+  const ownOpening = opening.replace('2024 SCMR 1085', 'P L D 2026 Supreme Court 91');
+  const record = { ...row, id: '00000000-0000-4000-8000-000000000001', citation: '2026 PLD 91', fullText: ownOpening, opening: ownOpening };
+  const get = handler('get_judgment', { ...base, storage: { getJudgmentDetail: async () => record },
+    protectJudgmentDetail: async () => prepareJudgmentDetail(record, record), judgmentSourceUrl });
+  const result = (await get({ id: record.id })).structuredContent;
+  assert.equal(result.citation, verifiedJudgmentCitation(record));
+  assert.equal(result.citation, 'PLD 2026 Supreme Court 91');
+  assert.equal(result.fullText, ownOpening);
+});
+
 test("MCP search withholds mismatches and never uses index summaries", async () => {
   const deps = { ...base, judgments: {}, sql: () => "", resolveJudgment: async () => row, judgmentSourceUrl: () => "link", assessJudgmentIdentity, citationMatchesCourt, judgmentPdfUrl, extractSubstantiveSummary, retrieveLibraryCaseLaw: async () => ({ rows: [{ id: 1, citation: row.citation, summary: "WRONG INDEX SUMMARY" }] }) };
   const search = handler("search_case_law", deps);

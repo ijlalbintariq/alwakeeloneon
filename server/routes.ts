@@ -24415,13 +24415,13 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
         kind: "judgment",
         query: detail.citation,
         judgmentId: detail.id,
-        citation: detail.citation,
+        citation: textCheck.citation,
         title: confirmed ? textCheck.title : undefined,
       });
 
       res.json({
         id: detail.id,
-        citation: detail.citation,
+        citation: textCheck.citation,
         title: confirmed ? textCheck.title : undefined,
         courtName: confirmed ? textCheck.court || undefined : undefined,
         decisionDate: confirmed ? detail.decisionDate : undefined,

@@ -597,7 +597,7 @@ export function registerAllTools(server: McpServer) {
           kind: "judgment",
           query: judgmentRow.citation,
           judgmentId: judgmentRow.id,
-          citation: judgmentRow.citation,
+          citation: detail.citation,
           title: confirmed ? detail.title : undefined,
         });
         const textCheck = { textIntegrity: detail.textIntegrity, textWarning: detail.textWarning, belongsTo: detail.belongsTo };
@@ -605,7 +605,7 @@ export function registerAllTools(server: McpServer) {
           version: VERSION,
           source: SOURCE,
           id: judgmentRow.id,
-          citation: judgmentRow.citation,
+          citation: detail.citation,
           title: confirmed ? detail.title : undefined,
           courtName: confirmed ? detail.court || undefined : undefined,
           decisionDate: confirmed && judgmentRow.decisionDate instanceof Date
@@ -682,7 +682,7 @@ export function registerAllTools(server: McpServer) {
       kind: "judgment",
       query: detail.citation,
       judgmentId: detail.id,
-      citation: detail.citation,
+      citation: protectedDetail.citation,
       title: confirmed ? protectedDetail.title : undefined,
     });
 
@@ -690,7 +690,7 @@ export function registerAllTools(server: McpServer) {
       version: VERSION,
       source: SOURCE,
       id: detail.id,
-      citation: detail.citation,
+      citation: protectedDetail.citation,
       title: confirmed ? protectedDetail.title : undefined,
       courtName: confirmed ? protectedDetail.court || undefined : undefined,
       decisionDate: !confirmed ? undefined : detail.decisionDate instanceof Date
