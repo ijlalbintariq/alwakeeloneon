@@ -1,6 +1,12 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {matchesBailIssue,rankSourceCandidates} from '../../server/source-search-ranking';
 import {verifiedJudgmentTitle,prepareJudgmentDetail} from '../../server/citation-verify';
+test('legal comparisons using vs or versus are not treated as party names',()=>{
+ const bail={title:'Actual accused vs State',summary:'Pre-arrest bail and post-arrest bail have different requirements under sections 497 and 498 CrPC.'};
+ for(const join of ['vs','v.','versus'])assert.deepEqual(rankSourceCandidates([bail],`Explain pre-arrest bail ${join} post-arrest bail under sections 497 and 498 CrPC`),[bail]);
+ const civil={title:'Actual litigants vs Respondent',summary:'A civil appeal differs from civil revision in jurisdiction and scope.'};
+ assert.deepEqual(rankSourceCandidates([civil],'civil appeal vs civil revision'),[civil]);
+});
 test('security-cheque searches withhold generic bail and compromise cases before the result cap',()=>{
  const generic={title:'QA generic bail',summary:'Post-arrest bail under 489-F was granted on further inquiry.'};
  const compromise={title:'QA compromise',summary:'A dishonoured cheque compromise was accepted; post-arrest bail granted.'};

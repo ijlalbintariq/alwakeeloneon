@@ -22,7 +22,9 @@ export function matchesBailIssue(query:string,evidence:string):boolean {
 export function rankSourceCandidates<T extends {title?: string|null;summary?: string|null;passage?: string|null;sourceOpening?:string|null;authorityScore?: number|string|null}>(rows:T[],query:string):T[] {
  const words=(s:string)=>s.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
  const compact=(s:string)=>words(s).join('');
- const named=query.match(/^(.{3,100}?)\s+(?:vs?\.?|versus)\s+/i)?.[1];
+ const namedPrefix=query.match(/^(.{3,100}?)\s+(?:vs?\.?|versus)\s+/i)?.[1];
+ // Legal comparisons use "vs" too; they must not become mandatory party names.
+ const named=namedPrefix&&!/\b(?:bail|cheques?|custody|maintenance|limitation|appeals?|revisions?|injunctions?|confessions?|admissions?|evidence|writs?|jurisdiction|res judicata|burden of proof)\b/i.test(namedPrefix)?namedPrefix:undefined;
  const ignored=new Set(['the','state','vs','versus','v','case','law','cases','what','when','which','can','for','and','with','from','this','that','under','please','find','search','of','in','on','to','is','are','a','an','about','judgment','judgments','decision','decisions','did','does','do','decide','decided','hold','held','tell','me','explain','show']);
  const names=words(named||'').filter(w=>!ignored.has(w));
  const subjects=words(query).filter(w=>w.length>3&&!ignored.has(w)&&!names.includes(w));
