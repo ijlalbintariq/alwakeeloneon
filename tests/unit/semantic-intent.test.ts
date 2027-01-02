@@ -18,6 +18,23 @@ const question = "Find judgments allowing a writ against a Family Court maintena
 const research = () => parseSemanticResearch({primaryTopic:"family",topics:["family","constitutional"],requestType:"case-law",
   retrievalQuery:"family court maintenance decree husband means evidence writ",domains:["family law"],issues:["maintenance financial means"],confidence:0.95});
 const outcome={outcomeMatches:true,outcomeEvidence:"The writ is allowed for want of evidence of financial means."};
+test('numbered source evidence avoids quote-copy errors and cannot select another issue or an unknown span',async()=>{
+ process.env.OPENROUTER_API_KEY='test-only';const client=getClient(),original=client.chat.completions.create;
+ const generic='Post-arrest bail was granted after investigation.';
+ const focused='The cheque was a guarantee-cum-security cheque. This issue calls for further inquiry.';
+ const row={title:'QA source',summary:generic+'\n\n'+focused,sourceOpening:'Post-arrest bail under 489-F.'};
+ try{
+  for(const evidenceIndex of [0,1,-1,999]){
+   client.chat.completions.create=(async(params:any)=>{
+    const supplied=JSON.parse(params.messages[1].content).candidates[0].evidencePassages;
+    assert.deepEqual(supplied,[{index:0,text:focused}]);
+    return {choices:[{message:{content:JSON.stringify({decisions:[{index:0,relevant:true,confidence:0.9,evidenceIndex,evidence:'This generated quote must be ignored.'}]})}}]};
+   }) as any;
+   const result=await reviewCaseRelevance(classifyQueryIntent('security cheque post-arrest bail further inquiry'),[row]);
+   assert.equal(result.status,'checked');assert.equal(result.rows.length,evidenceIndex===0?1:0);
+  }
+ }finally{client.chat.completions.create=original;}
+});
 test('confidence threshold cannot rescue invented quotes or the wrong cheque issue',async()=>{
  process.env.OPENROUTER_API_KEY='test-only';const client=getClient(),original=client.chat.completions.create;
  const evidence='A guarantee-cum-security cheque raises further inquiry; post-arrest bail was granted.';
