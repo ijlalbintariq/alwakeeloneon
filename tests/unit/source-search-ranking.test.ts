@@ -7,6 +7,9 @@ test('security-cheque searches withhold generic bail and compromise cases before
  const security={title:'QA security cheque',summary:'Post-arrest bail: a guarantee-cum-security cheque raised further inquiry under 489-F.'};
  assert.deepEqual(rankSourceCandidates([generic,compromise,security],'PPC 489-F dishonoured security cheque post-arrest bail further inquiry'),[security]);
  assert.equal(rankSourceCandidates([generic],'cheque post-arrest bail')[0],generic);
+ const deep={title:'QA security cheque',summary:'A guarantee-cum-security cheque raised further inquiry.',sourceOpening:'CrPC 497(2). Post-arrest bail was sought and granted.'};
+ assert.deepEqual(rankSourceCandidates([deep],'security cheque post-arrest bail further inquiry'),[deep]);
+ assert.deepEqual(rankSourceCandidates([{...deep,sourceOpening:'CrPC 498. Pre-arrest bail was sought.'}],'security cheque post-arrest bail further inquiry'),[]);
 });
 test('party and subject matches outrank incidental citations and unrelated domains',()=>{
  const target={title:'Ghulam Murtaza vs The State',summary:'Control of narcotic substances. Sentencing standards by drug quantity.',authorityScore:300};

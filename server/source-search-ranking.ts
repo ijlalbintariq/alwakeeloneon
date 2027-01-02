@@ -19,7 +19,7 @@ export function matchesBailIssue(query:string,evidence:string):boolean {
 }
 
 /** Rank supplied source records only; never invent or approve a legal holding. */
-export function rankSourceCandidates<T extends {title?: string|null;summary?: string|null;passage?: string|null;authorityScore?: number|string|null}>(rows:T[],query:string):T[] {
+export function rankSourceCandidates<T extends {title?: string|null;summary?: string|null;passage?: string|null;sourceOpening?:string|null;authorityScore?: number|string|null}>(rows:T[],query:string):T[] {
  const words=(s:string)=>s.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
  const compact=(s:string)=>words(s).join('');
  const named=query.match(/^(.{3,100}?)\s+(?:vs?\.?|versus)\s+/i)?.[1];
@@ -35,7 +35,7 @@ export function rankSourceCandidates<T extends {title?: string|null;summary?: st
  };
  return rows.filter(row=>{
   if(!matchesFocusedIssue(query,row.summary||row.passage||''))return false;
-  if(!matchesBailIssue(query,row.summary||row.passage||''))return false;
+  if(!matchesBailIssue(query,[row.sourceOpening,row.summary||row.passage||''].filter(Boolean).join('\n')))return false;
   if(!names.length)return true;
   const titleWords=words(row.title||''),body=words((row.title||'')+' '+(row.summary||row.passage||'')).join(' ');
   // A shared party name cannot substitute for the subject requested with that name.

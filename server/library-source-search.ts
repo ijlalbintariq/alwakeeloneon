@@ -32,7 +32,7 @@ export async function verifyLibrarySourceRows(rows: SourceRow[]): Promise<Source
       const canonical=groups.get(idOf(row))||idOf(row);
       if(seen.has(canonical))return [];
       if(source)seen.add(canonical);
-      return source ? [{...row,judgmentId:source.id,citation:source.citation || '',title:verifiedJudgmentTitle(source),summary:source.sourceExcerpt || extractSubstantiveSummary(source.opening).slice(0,2400),sourceDisposition:source.closing,court:source.court,textIntegrity:'own',sourcePassageVerified:true}] : [];
+      return source ? [{...row,judgmentId:source.id,citation:source.citation || '',title:verifiedJudgmentTitle(source),summary:source.sourceExcerpt || extractSubstantiveSummary(source.opening).slice(0,2400),sourceOpening:source.opening.slice(0,2400),sourceDisposition:source.closing,court:source.court,textIntegrity:'own',sourcePassageVerified:true}] : [];
     });
 }
 
