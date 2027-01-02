@@ -927,6 +927,11 @@ function cleanSection(secStr: string): string {
 // name is shown only when the row really belongs to that Act; otherwise the
 // row's own title. Printing the ref name over an unrelated row is how PPC
 // section text came out labelled "Industrial Statistics Act 1942".
+function omittedProvisionForResearch(description: string, query: string): boolean {
+  return /^\s*[\[(]?\s*(?:omitted|repealed|deleted)\b/i.test(description)
+    && !/\b(?:omitted|repealed|deleted|historical|history)\b/i.test(query);
+}
+
 function titleForRef(rowTitle: unknown, refFullName: string): string | undefined {
   const words = (v: string) => new Set(v.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 3 && !["code", "ordinance"].includes(w)));
   if (/amend/i.test(String(rowTitle || "")) && !/amend/i.test(refFullName)) return undefined;
@@ -1232,6 +1237,7 @@ async function fetchStatutes(intent: QueryIntent, limit: number): Promise<Retrie
   // 4. Compute fused hybrid scores (vector-first weighting)
   const candidates: RetrievedStatute[] = [];
   for (const item of statuteMap.values()) {
+    if (omittedProvisionForResearch(item.description, intent.raw)) continue;
     const fused = 0.65 * (item.vectorScore || 0) + 0.25 * (item.keywordScore || 0) + 0.10 * (item.topicBoost || 0);
     item.relevanceScore = Math.round(fused * 100);
     candidates.push({

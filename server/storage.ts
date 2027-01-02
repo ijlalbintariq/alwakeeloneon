@@ -1,4 +1,5 @@
 import { getVerifiedCitingCases, citingCasesPage } from "./citing-cases";
+import { matchesFocusedIssue } from './source-search-ranking';
 import type { CitingCasesPage } from "../shared/citing-cases";
 import { JudgmentDetailCache } from "./judgment-detail-cache";
 import { canonicalPointerSharesSource } from "./legacy-judgment-urls";
@@ -2426,7 +2427,7 @@ export class DatabaseStorage implements IStorage {
           'StartSel=<m>,StopSel=</m>,MaxFragments=1,MaxWords=220,MinWords=100')`
       : sql`NULL`;
 
-    const runFtsQuery = async (tsExpr: ReturnType<typeof sql>, tsq: string, rankExpr: ReturnType<typeof sql>, fetchLimit: number) => {
+    const runFtsQuery = async (tsExpr: ReturnType<typeof sql>, tsq: string, rankExpr: ReturnType<typeof sql>, fetchLimit: number, candidateLimit = Math.max(fetchLimit, targetWindow * 2), sourceFilter = sql``) => {
       const ftsOrder =
         sortMode === "latest"
           ? sql`ORDER BY j.year DESC, j.page DESC, j.id`
@@ -2443,12 +2444,13 @@ export class DatabaseStorage implements IStorage {
           INNER JOIN law_journals l ON j.journal_id = l.id
           WHERE ${provenanceFilter}
             AND (${tsExpr}) @@ to_tsquery('simple', ${tsq})
+            ${sourceFilter}
             ${yearFilter}
             ${journalFilter}
             ${pageFilter}
             ${courtFilter}
           ${ftsOrder}
-          LIMIT ${Math.max(fetchLimit, targetWindow * 2)}
+          LIMIT ${candidateLimit}
         )
         SELECT
           j.id, j.year, j.page, j.citation_string as "citationString", j.title,
@@ -2478,6 +2480,15 @@ export class DatabaseStorage implements IStorage {
         WHEN j.title ILIKE ${phrasePat} THEN 3.0
         WHEN j.petitioner ILIKE ${phrasePat} OR j.respondent ILIKE ${phrasePat} THEN 2.0
         ELSE 0.0 END)`;
+    // Headnotes can be empty; an explicit factual constraint also searches original bodies.
+    if (/\bwithout\b.{0,35}\b(?:domestic|departmental)\s+(?:inquiry|enquiry)\b/i.test(safeQuery)) {
+      const focused = '(no | without) & (domestic | departmental) & (inquiry | enquiry) & (reinstatement | reinstated | dismissal | termination) & (industrial | workman | workmen | labour | labor)';
+      const absence = '\\m(no|without)\\s+((a|any|conducting|holding|lawful|proper)\\s+){0,4}(domestic|departmental)\\s+(inquiry|enquiry)\\M';
+      const body = sql`to_tsvector('simple', ((((COALESCE(j.title, '') || ' ') || COALESCE(j.headnotes, '')) || ' ') || COALESCE(j.full_text, '')))`;
+      // Bound expensive original-body headline generation independently of browse size.
+      const focusedRows = await runFtsQuery(body, focused, sql`0`, 24, 24, sql`AND j.full_text ~* ${absence}`);
+      appendRows(focusedRows.filter(row => matchesFocusedIssue(safeQuery, String(row.matchedExcerpt || '').replace(/<\/?m>/g,''))));
+    }
     appendRows(await runFtsQuery(sql`j.tsv_title_headnotes`, tsNarrow, titleHeadRank, targetWindow));
 
     if (collected.length < targetWindow && orderedTokens.length > 1) {

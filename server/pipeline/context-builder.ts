@@ -1,4 +1,5 @@
 import { CASE_REVIEW_UNAVAILABLE } from "./case-relevance";
+import { judgmentSourceUrl } from '../citation-verify';
 /**
  * Context Builder
  *
@@ -56,7 +57,9 @@ function buildVerifiedJudgmentsSection(caseLaw: RetrievedCaseLaw[]): ContextSect
 
   for (const [rank, { row }] of caseLaw.entries()) {
     const citation = String(row.citation || "").trim();
-    if (!citation) continue;
+    const judgmentId = String((row as any).judgmentId || '');
+    const unreported = !citation && (row as any).textIntegrity === 'own' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(judgmentId);
+    if (!citation && !unreported) continue;
 
     // Extract metadata based on citation format
     let courtName = String(row.court || "Pakistani Court");
@@ -93,7 +96,8 @@ function buildVerifiedJudgmentsSection(caseLaw: RetrievedCaseLaw[]): ContextSect
           : " | SOURCE: Judgment DB (text not verified)";
     // Ordinal rank label — the LLM is instructed to prefer lower ranks (higher relevance)
     const rankLabel = rank === 0 ? "[1] HIGHEST RELEVANCE" : `[${rank + 1}] RELEVANCE RANK ${rank + 1}`;
-    lines.push(`- ${rankLabel} | CITATION: ${citation} | COURT: ${courtName}${reportingInfo}${sourceTag}${summary}`);
+    const reference = unreported ? `UNREPORTED: ${row.title} | JUDGMENT_ID: ${judgmentId} | SOURCE_URL: ${judgmentSourceUrl(judgmentId)}` : `CITATION: ${citation}`;
+    lines.push(`- ${rankLabel} | ${reference} | COURT: ${courtName}${reportingInfo}${sourceTag}${summary}`);
   }
 
   if (lines.length === 0) return null;
@@ -103,7 +107,7 @@ function buildVerifiedJudgmentsSection(caseLaw: RetrievedCaseLaw[]): ContextSect
     heading: "=== JUDGMENT LEADS FROM INTERNAL DATABASE ===",
     lines: [
       "These are research leads, not authenticated judgments. Independently check each citation and proposition against the original judgment before relying on it.",
-      "STRICT RULE: Cite ONLY the formal citation string, copied from this list. DO NOT write party names, case titles, or 'vs' anywhere in your text.",
+      "STRICT RULE: Copy formal report citations only from this list. For an explicitly UNREPORTED judgment, identify it by its supplied court, title/docket and source URL; never invent a reporter citation.",
       "Internal identity checks compare stored metadata and text headers only; they do not authenticate the source or validate the excerpt. Do not quote unverified text as a judgment.",
       "FORBIDDEN: Do NOT use [I] [II] [A] (1) (2) placeholder notation. Every citation must be a real string from this list.",
       ...lines,

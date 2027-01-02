@@ -6,9 +6,10 @@ export function matchesFocusedIssue(query:string,evidence:string):boolean {
  evidence=evidence.normalize('NFKC').replace(/\s+/g,' ');
  const noInquiry=/\bwithout\b.{0,35}\b(?:domestic|departmental)\s+(?:inquiry|enquiry)\b/i;
  if(noInquiry.test(query)) {
-  const absent=/(?:\b(?:no|without|absence of|failure to hold)\s+(?:(?:a|an|any|first|regular|proper|formal|prior|domestic|departmental|conducting|holding|lawful)\s+){0,6}(?:inquiry|enquiry)\b|\b(?:inquiry|enquiry)\b.{0,40}\b(?:not held|not conducted|dispensed with)\b)/i;
+  const absent=/(?:\b(?:no|without|absence of|failure to hold)\s+(?:(?:a|an|any|first|regular|proper|formal|prior|domestic|departmental|conducting|holding|lawful)\s+){0,6}(?:inquiry|enquiry)\b|\b(?:inquiry|enquiry)\s+(?:(?:was|has been|had been)\s+)?(?:not held|not conducted|dispensed with)\b(?!\s+(?:in accordance|properly|lawfully|validly|as required)))/i;
   const heldHere=/\bin (?:this (?:\w+\s+){0,2}|the (?:present|instant) )case\b[^.!?]{0,120}\b(?:inquiry|enquiry)\s+(?:was|(?:has|had) been)\s+(?:duly |properly )?(?:held|conducted)\b/i;
-  if(!absent.test(evidence)||heldHere.test(evidence))return false;
+  const assertions=evidence.split(/(?<=[.!?])\s+/).filter(sentence=>! /\bif\s+(?:no|an?|the)\s+(?:(?:domestic|departmental)\s+)?(?:inquiry|enquiry)\b/i.test(sentence)).join(' ');
+  if(!absent.test(assertions)||heldHere.test(evidence))return false;
  }
  const cheque=/\bcheques?\b|\b489\s*-?\s*f\b/i;
  const security=/\b(?:securit(?:y|ies)|guarantee(?:s|d)?|collateral)\b/i;

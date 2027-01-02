@@ -18,6 +18,16 @@ const question = "Find judgments allowing a writ against a Family Court maintena
 const research = () => parseSemanticResearch({primaryTopic:"family",topics:["family","constitutional"],requestType:"case-law",
   retrievalQuery:"family court maintenance decree husband means evidence writ",domains:["family law"],issues:["maintenance financial means"],confidence:0.95});
 const outcome={outcomeMatches:true,outcomeEvidence:"The writ is allowed for want of evidence of financial means."};
+test('RAG preserves internally verified unreported judgments by docket, court and UUID link',()=>{
+ const row={...family,title:'C.P. No.D-4653 of 2024',court:'Sindh High Court',citation:'',judgmentId:'6cb35772-22ac-5a9e-939f-bcf2c2013a91',textIntegrity:'own',summary:'Termination without domestic inquiry was unlawful. Reinstatement and back benefits were ordered.'};
+ const intent=classifyQueryIntent('Find judgments on dismissal without domestic inquiry');
+ const retrieval={caseLaw:[{row,relevanceScore:80}],statutes:[],adminDocs:[],diagnostics:{caseLawRelevance:'checked'}} as any;
+ const context=buildContext(intent,retrieval);
+ assert.equal(context.hasCaseLawCitations,true);assert.match(context.contextString,/UNREPORTED: C.P. No.D-4653 of 2024/);
+ assert.match(context.contextString,/https:\/\/www.alwakeelo.com\/judgment\/current\/6cb35772-22ac-5a9e-939f-bcf2c2013a91/);
+ assert.doesNotMatch(context.contextString,/ZERO verified|CITATION:\s*\|/);
+ row.textIntegrity='unknown';assert.equal(buildContext(intent,retrieval).hasCaseLawCitations,false);
+});
 test('numbered source evidence avoids quote-copy errors and cannot select another issue or an unknown span',async()=>{
  process.env.OPENROUTER_API_KEY='test-only';const client=getClient(),original=client.chat.completions.create;
  const generic='Post-arrest bail was granted after investigation.';

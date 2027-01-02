@@ -713,7 +713,7 @@ export async function resolveJudgment<T extends Record<string, any>>(raw: string
   const known = new Set(codes.keys());
   const lookupSelection = { ...selection, __lookupId: judgments.id, __lookupCourt: judgments.courtNameSnapshot, __lookupCitation: judgments.citationString,
     __lookupTitle: judgments.title, __lookupStatus: judgments.textStatus,
-    __lookupOpening: citationSection(raw) ? sql<string>`left(${judgments.fullText},16000)` : sql<string>`NULL::text` };
+    __lookupOpening: isReportedCitation(raw, known) ? sql<string>`left(${judgments.fullText},16000)` : sql<string>`NULL::text` };
   const accept = (row: any, requested: string, exact = false) => {
     if (!row || !citationMatchesCourt(requested, row.__lookupCourt)) return undefined;
     if (exact ? String(row.__lookupCitation || "").trim() !== requested.trim()
@@ -772,15 +772,23 @@ export async function resolveJudgment<T extends Record<string, any>>(raw: string
       }
       let matched = matches.values().next().value;
       if (matches.size > 1) {
-        // Separate reporter records can hold a byte-identical copy of one judgment.
-        const copies = await db.select({ text: judgments.fullText, court: judgments.courtNameSnapshot,
-          decisionDate: judgments.decisionDate }).from(judgments).where(and(active(),
-          inArray(judgments.id, [...matches.keys()]), eq(judgments.textStatus, "own")));
-        const first = copies[0];
-        const court = first?.court && courtIdentity(first.court);
-        if (copies.length !== matches.size || !first?.text || !court || !first.decisionDate
-          || !copies.every(copy => copy.text === first.text && !!copy.court && courtIdentity(copy.court) === court
-            && String(copy.decisionDate) === String(first.decisionDate))) return undefined;
+        const identities = [...matches.values()].map(row => ({id:row.__lookupId,citation:row.__lookupCitation,
+          title:row.__lookupTitle,court:row.__lookupCourt,opening:row.__lookupOpening,textStatus:row.__lookupStatus}));
+        const { equivalentCaseIds } = await import('./precedent-case-groups');
+        const groups = equivalentCaseIds(identities);
+        const titles = new Set(identities.map(row => verifiedJudgmentTitle(row).toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')));
+        const sameCase = new Set(groups.values()).size === 1 && titles.size === 1 && !titles.has('');
+        if (!sameCase) {
+          // Separate reporter records can hold a byte-identical copy of one judgment.
+          const copies = await db.select({ text: judgments.fullText, court: judgments.courtNameSnapshot,
+            decisionDate: judgments.decisionDate }).from(judgments).where(and(active(),
+            inArray(judgments.id, [...matches.keys()]), eq(judgments.textStatus, "own")));
+          const first = copies[0];
+          const court = first?.court && courtIdentity(first.court);
+          if (copies.length !== matches.size || !first?.text || !court || !first.decisionDate
+            || !copies.every(copy => copy.text === first.text && !!copy.court && courtIdentity(copy.court) === court
+              && String(copy.decisionDate) === String(first.decisionDate))) return undefined;
+        }
         matched = [...matches.values()].sort((a, b) =>
           splitCitations(b.__lookupCitation).length - splitCitations(a.__lookupCitation).length
           || a.__lookupId.localeCompare(b.__lookupId))[0];
