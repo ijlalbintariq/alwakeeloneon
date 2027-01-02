@@ -1,11 +1,29 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {matchesBailIssue,rankSourceCandidates} from '../../server/source-search-ranking';
-import {verifiedJudgmentTitle,prepareJudgmentDetail} from '../../server/citation-verify';
+import {verifiedJudgmentCitation,verifiedJudgmentTitle,prepareJudgmentDetail} from '../../server/citation-verify';
+test('incomplete PLD display uses only a unique matching report from the verified own header',()=>{
+ const opening=`Court Name: Supreme Court of Pakistan\nTitle: QA Wife vs QA Husband\nReported As: P L D 2026 Supreme Court 91\n\n${'Judicial reasoning about dissolution. '.repeat(30)}`;
+ const record={citation:'2026 PLD 91',title:'QA Wife vs QA Husband',court:'Supreme Court of Pakistan',opening,textStatus:'own'};
+ assert.equal(verifiedJudgmentCitation(record),'PLD 2026 Supreme Court 91');
+ assert.equal(prepareJudgmentDetail({...record,id:'case',fullText:opening},record).citation,'PLD 2026 Supreme Court 91');
+ for(const citation of ['', '2026 PLD 92', 'PLD 2026 Supreme Court 91', '2026 PLD 91, 2026 SCMR 1'])assert.equal(verifiedJudgmentCitation({...record,citation}),citation);
+ assert.equal(verifiedJudgmentCitation({...record,textStatus:'unknown'}),record.citation);
+ assert.equal(verifiedJudgmentCitation({...record,court:'Lahore High Court'}),record.citation);
+});
 test('legal comparisons using vs or versus are not treated as party names',()=>{
  const bail={title:'Actual accused vs State',summary:'Pre-arrest bail and post-arrest bail have different requirements under sections 497 and 498 CrPC.'};
  for(const join of ['vs','v.','versus'])assert.deepEqual(rankSourceCandidates([bail],`Explain pre-arrest bail ${join} post-arrest bail under sections 497 and 498 CrPC`),[bail]);
  const civil={title:'Actual litigants vs Respondent',summary:'A civil appeal differs from civil revision in jurisdiction and scope.'};
  assert.deepEqual(rankSourceCandidates([civil],'civil appeal vs civil revision'),[civil]);
+ assert.deepEqual(rankSourceCandidates([civil],'Explain section 96 CPC vs section 115 CPC civil appeal and revision'),[civil]);
+ assert.deepEqual(rankSourceCandidates([civil],'CPC 96 versus CPC 115'),[civil]);
+});
+test('absence-of-inquiry requests reject generic back pay and an inquiry that actually occurred',()=>{
+ const generic={title:'QA back pay',summary:'Reinstatement was granted with back benefits.'};
+ const held={title:'QA defective inquiry',summary:'A domestic enquiry was held. Dismissal was set aside on technical grounds, with back benefits.'};
+ const absent={title:'QA no inquiry',summary:'Dismissal without a domestic enquiry was unlawful; reinstatement and back benefits were considered.'};
+ assert.deepEqual(rankSourceCandidates([generic,held,absent],'Industrial Relations Act reinstatement back benefits dismissal without domestic inquiry'),[absent]);
+ assert.equal(rankSourceCandidates([held],'Industrial Relations Act reinstatement after defective inquiry')[0],held);
 });
 test('security-cheque searches withhold generic bail and compromise cases before the result cap',()=>{
  const generic={title:'QA generic bail',summary:'Post-arrest bail under 489-F was granted on further inquiry.'};

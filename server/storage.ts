@@ -2354,7 +2354,8 @@ export class DatabaseStorage implements IStorage {
       .map((t) => t.replace(/^-+|-+$/g, ""))
       .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
 
-    let queryTokens = [...new Set(allTokens)].slice(0, 6);
+    // Keep tail constraints (e.g. "without domestic inquiry") in bounded discovery.
+    let queryTokens = [...new Set(allTokens)].slice(0, 24);
     if (/^(?:19|20)\d{2}$/.test(safeQuery)) queryTokens = [];
     if (safeQuery && !parsedCitation && !year && queryTokens.length === 0) return [];
     if (parsedCitation) {
@@ -2413,7 +2414,7 @@ export class DatabaseStorage implements IStorage {
     const orderedTokens = [
       ...queryTokens.filter(isPriorityToken),
       ...queryTokens.filter((t) => !isPriorityToken(t)),
-    ].slice(0, 6);
+    ];
     const tsNarrow = orderedTokens.slice(0, 3).join(" & ");
     const tsBroad = orderedTokens.join(" | ");
     const targetWindow = safeOffset + safeLimit;

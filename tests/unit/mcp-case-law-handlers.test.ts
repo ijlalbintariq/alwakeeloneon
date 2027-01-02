@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import ts from "typescript";
-import { verifiedJudgmentTitle, assessJudgmentIdentity, judgmentPdfUrl, judgmentSourceUrl, judgmentGeneratedPdfUrl, getCanonicalPublicSiteUrl, prepareJudgmentDetail, citationMatchesCourt, citationIdentifiesJudgment, citationCanLinkDirectly } from "../../server/citation-verify";
+import { verifiedJudgmentCitation, verifiedJudgmentTitle, assessJudgmentIdentity, judgmentPdfUrl, judgmentSourceUrl, judgmentGeneratedPdfUrl, getCanonicalPublicSiteUrl, prepareJudgmentDetail, citationMatchesCourt, citationIdentifiesJudgment, citationCanLinkDirectly } from "../../server/citation-verify";
 import { extractSubstantiveSummary } from "../../server/storage";
 
 const source = ts.createSourceFile("mcp-server.ts", fs.readFileSync("server/mcp-server.ts", "utf8"), ts.ScriptTarget.Latest, true);
@@ -17,7 +17,7 @@ function handler(name: string, deps: Record<string, any>): (input: any) => Promi
   const js = ts.transpileModule(`(${callback.getText(source)})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   return new Function(...Object.keys(deps), `return ${js}`)(...Object.values(deps));
 }
-const base = { verifiedJudgmentTitle, getSavedJudgmentResearch: async () => ({summary:null,auditProposals:[],jobs:[]}), VERSION: "test", SOURCE: "test", RETRIEVAL_VERSION: "test", PUBLIC_SITE: "https://example.test", judgmentGeneratedPdfUrl, recordMcpActivity: async () => {}, getAuthenticatedUserId: () => "test", enforceQuota: async () => {}, logToolUsage: async () => {} };
+const base = { verifiedJudgmentCitation, verifiedJudgmentTitle, getSavedJudgmentResearch: async () => ({summary:null,auditProposals:[],jobs:[]}), VERSION: "test", SOURCE: "test", RETRIEVAL_VERSION: "test", PUBLIC_SITE: "https://example.test", judgmentGeneratedPdfUrl, recordMcpActivity: async () => {}, getAuthenticatedUserId: () => "test", enforceQuota: async () => {}, logToolUsage: async () => {} };
 const opening = `Court Name: Supreme Court\nTitle: Ahmad Khan vs State\nReported As: 2024 SCMR 1085\nResult: allowed\n${"Judgment body. ".repeat(40)}`;
 const row = { id: "record", citation: "2024 SCMR 1085", title: "Ahmad Khan vs State", court: "Supreme Court", textStatus: "own", opening };
 

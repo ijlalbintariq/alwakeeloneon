@@ -379,6 +379,23 @@ test('relevance review uses small complete batches and preserves candidate order
  }finally{client.chat.completions.create=original;}
 });
 
+test('incomplete relevance selection retries only omitted candidates once, preserving order',async()=>{
+ process.env.OPENROUTER_API_KEY='test-only';const client=getClient(),original=client.chat.completions.create;
+ const rows=Array.from({length:3},(_,i)=>({...family,title:'Case '+i}));let calls=0;
+ const intent=classifyQueryIntent(question);applySemanticIntent(intent,research());
+ try{
+  client.chat.completions.create=(async(params:any)=>{
+   const candidates=JSON.parse(params.messages[1].content).candidates;calls++;
+   assert.deepEqual(candidates.map((r:any)=>r.title),calls===1?['Case 0','Case 1','Case 2']:['Case 1']);
+   const indices=calls===1?[2,0]:[0];
+   return {choices:[{message:{content:JSON.stringify({decisions:indices.map(index=>({index,relevant:true,...outcome,confidence:0.95,evidence:candidates[index].summary}))})}}]};
+  }) as any;
+  const result=await reviewCaseRelevance(intent,rows);assert.equal(calls,2);assert.equal(result.status,'checked');assert.deepEqual(result.rows,rows);
+  calls=0;client.chat.completions.create=(async()=>{calls++;return {choices:[{message:{content:'{"decisions":[]}'}}]};}) as any;
+  assert.equal((await reviewCaseRelevance(intent,rows)).status,'unavailable');assert.equal(calls,2);
+ }finally{client.chat.completions.create=original;}
+});
+
 test('a genuine quote over 200 characters is bounded without failing the complete review',async()=>{
  process.env.OPENROUTER_API_KEY='test-only';const client=getClient(),original=client.chat.completions.create;
  const intent=classifyQueryIntent(question);applySemanticIntent(intent,research());

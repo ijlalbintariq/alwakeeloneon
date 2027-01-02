@@ -1,5 +1,11 @@
+import { detectStatuteRef } from './pipeline/intent-classifier';
+
 /** Literal issue/stage checks supplement semantic similarity, never prove a holding. */
 export function matchesFocusedIssue(query:string,evidence:string):boolean {
+ query=query.normalize('NFKC').replace(/\s+/g,' ');
+ evidence=evidence.normalize('NFKC').replace(/\s+/g,' ');
+ const noInquiry=/\bwithout\b.{0,35}\b(?:domestic|departmental)\s+(?:inquiry|enquiry)\b/i;
+ if(noInquiry.test(query)&&!/(?:\b(?:no|without|absence of|failure to hold)\b.{0,50}\b(?:inquiry|enquiry)\b|\b(?:inquiry|enquiry)\b.{0,40}\b(?:not held|not conducted|dispensed with)\b)/i.test(evidence))return false;
  const cheque=/\bcheques?\b|\b489\s*-?\s*f\b/i;
  const security=/\b(?:securit(?:y|ies)|guarantee(?:s|d)?|collateral)\b/i;
  return !cheque.test(query)||!security.test(query)||(cheque.test(evidence)&&security.test(evidence));
@@ -24,7 +30,7 @@ export function rankSourceCandidates<T extends {title?: string|null;summary?: st
  const compact=(s:string)=>words(s).join('');
  const namedPrefix=query.match(/^(.{3,100}?)\s+(?:vs?\.?|versus)\s+/i)?.[1];
  // Legal comparisons use "vs" too; they must not become mandatory party names.
- const named=namedPrefix&&!/\b(?:bail|cheques?|custody|maintenance|limitation|appeals?|revisions?|injunctions?|confessions?|admissions?|evidence|writs?|jurisdiction|res judicata|burden of proof)\b/i.test(namedPrefix)?namedPrefix:undefined;
+ const named=namedPrefix&&!detectStatuteRef(namedPrefix)&&!/\b(?:bail|cheques?|custody|maintenance|limitation|appeals?|revisions?|injunctions?|confessions?|admissions?|evidence|writs?|jurisdiction|res judicata|burden of proof)\b/i.test(namedPrefix)?namedPrefix:undefined;
  const ignored=new Set(['the','state','vs','versus','v','case','law','cases','what','when','which','can','for','and','with','from','this','that','under','please','find','search','of','in','on','to','is','are','a','an','about','judgment','judgments','decision','decisions','did','does','do','decide','decided','hold','held','tell','me','explain','show']);
  const names=words(named||'').filter(w=>!ignored.has(w));
  const subjects=words(query).filter(w=>w.length>3&&!ignored.has(w)&&!names.includes(w));

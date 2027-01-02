@@ -21,7 +21,7 @@ import { loadPendingCitationMentions } from "./pending-citations";
 import { collapsePrecedentCases } from "./precedent-case-groups";
 import { getSavedJudgmentResearch } from "./saved-judgment-research";
 import { judgmentSourceUrl, judgmentGeneratedPdfUrl, resolveJudgment, assessJudgmentIdentity, protectJudgmentDetail, prepareJudgmentDetail, judgmentPdfUrl,
-  verifiedJudgmentTitle, extractCitations, buildResearchCitationReport, citationMatchesCourt, citationIdentifiesJudgment, citationCanLinkDirectly,
+  verifiedJudgmentCitation, verifiedJudgmentTitle, extractCitations, buildResearchCitationReport, citationMatchesCourt, citationIdentifiesJudgment, citationCanLinkDirectly,
 } from "./citation-verify";
 import { recordMcpActivity, saveMcpDraftDocument } from "./mcp-activity";
 import { judgeCaseLinks, citationLinks, caseLaw, judgments, caseFiles, caseNotes, caseClients, caseCompliance, diaryEntries, documents, documentFiles, caseDocuments } from "@shared/schema";
@@ -335,7 +335,7 @@ export function registerAllTools(server: McpServer) {
           const pdfUrl = !check.identityConflict ? judgmentPdfUrl(v.pdfUrl) : null;
           return {
             id: v.id,
-            citation: v.citation || String(j.citation || ""),
+            citation: verifiedJudgmentCitation(v) || String(j.citation || ""),
             sourceTable: "judgments",
             verified: false,
             textIntegrity: check.textIntegrity,
@@ -350,7 +350,7 @@ export function registerAllTools(server: McpServer) {
           // Authoritative values come from the judgments table, NOT from the
           // LLM-extracted case_law row.
           id: v.id,
-          citation: v.citation || String(j.citation || ""),
+          citation: verifiedJudgmentCitation(v) || String(j.citation || ""),
           court: v.court || undefined,
           title: verifiedJudgmentTitle(v) || undefined,
           summary: (j.sourcePassageVerified && j.judgmentId===v.id ? String(j.summary||'') : extractSubstantiveSummary(v.opening || "")) || undefined,

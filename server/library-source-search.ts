@@ -4,7 +4,7 @@ import { classifyQueryIntent } from './pipeline/intent-classifier';
 import { reviewCaseRelevance } from './pipeline/case-relevance';
 import { pool } from './db';
 import { embedTextLocal } from './rag/embedding-local';
-import { extractCitations, resolveJudgment, assessJudgmentIdentity, verifiedJudgmentTitle } from './citation-verify';
+import { extractCitations, resolveJudgment, assessJudgmentIdentity, verifiedJudgmentCitation, verifiedJudgmentTitle } from './citation-verify';
 import { judgments } from '../shared/schema';
 import type { CaseLaw } from '../shared/schema';
 import { equivalentCaseIds } from './precedent-case-groups';
@@ -32,7 +32,7 @@ export async function verifyLibrarySourceRows(rows: SourceRow[]): Promise<Source
       const canonical=groups.get(idOf(row))||idOf(row);
       if(seen.has(canonical))return [];
       if(source)seen.add(canonical);
-      return source ? [{...row,judgmentId:source.id,citation:source.citation || '',title:verifiedJudgmentTitle(source),summary:source.sourceExcerpt || extractSubstantiveSummary(source.opening).slice(0,2400),sourceOpening:source.opening.slice(0,2400),sourceDisposition:source.closing,court:source.court,textIntegrity:'own',sourcePassageVerified:true}] : [];
+      return source ? [{...row,judgmentId:source.id,citation:verifiedJudgmentCitation(source),title:verifiedJudgmentTitle(source),summary:source.sourceExcerpt || extractSubstantiveSummary(source.opening).slice(0,2400),sourceOpening:source.opening.slice(0,2400),sourceDisposition:source.closing,court:source.court,textIntegrity:'own',sourcePassageVerified:true}] : [];
     });
 }
 

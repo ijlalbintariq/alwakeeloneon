@@ -659,6 +659,18 @@ export function verifiedReportedCitations(record: JudgmentIdentity): string[] {
   return assessJudgmentIdentity(record).textIntegrity === "own" ? citationsFromOwnHeader(record) : [];
 }
 
+/** Qualify incomplete PLD labels only from this judgment's own verified report header. */
+export function verifiedJudgmentCitation(record: JudgmentIdentity): string {
+  const raw = String(record.citation || "");
+  const expected = parseCitation(raw, IDENTITY_JOURNALS);
+  if (splitCitations(raw).length !== 1 || expected?.journal !== "PLD" || citationCanLinkDirectly(raw)) return raw;
+  const matches = verifiedReportedCitations(record).filter(part => {
+    const actual = parseCitation(part, IDENTITY_JOURNALS);
+    return actual?.journal === expected.journal && actual.year === expected.year && actual.page === expected.page;
+  });
+  return matches.length === 1 ? matches[0].replace(/P\s*\.?\s*L\s*\.?\s*D\.?/i,"PLD").replace(/\s+/g," ").trim() : raw;
+}
+
 /**
  * Resolve a citation string to a real `judgments` row.
  * Resolve reported citations across court sections; ambiguous matches stay
@@ -857,7 +869,7 @@ export function prepareJudgmentDetail<T extends {
   const pdfUrl = judgmentPdfUrl(detail.pdfUrl);
   const hasText = fullText.trim().length >= 200;
   return {
-    ...detail, ...check, title:verifiedJudgmentTitle(identity), ...(check.textIntegrity !== "own" ? { title: "Judgment identity unverified", court: "", petitioner: null, respondent: null, decisionDate: null } : {}),
+    ...detail, ...check, citation:verifiedJudgmentCitation(identity), title:verifiedJudgmentTitle(identity), ...(check.textIntegrity !== "own" ? { title: "Judgment identity unverified", court: "", petitioner: null, respondent: null, decisionDate: null } : {}),
     fullText: hasText ? fullText : "", pdfUrl, headnotes: null,
     formattedText: hasText && (detail as any).formattedText === fullText ? fullText : null,
     citations: check.textIntegrity === "own" ? (detail as any).citations : { made: [], received: [] },

@@ -1,4 +1,4 @@
-import { verifiedJudgmentTitle } from "./citation-verify";
+import { verifiedJudgmentCitation, verifiedJudgmentTitle } from "./citation-verify";
 import { retrieveLibraryCaseLaw } from "./library-source-search";
 import { registerCitingCasesRoute } from "./citing-cases";
 import { judgmentTrafficLimiter, allowMcpJudgmentRequest } from "./middleware/rate-limiter";
@@ -24241,7 +24241,7 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
         if (check.textIntegrity === "own") {
           mapped.push({
             id: v.id,
-            citation: v.citation,
+            citation: verifiedJudgmentCitation(v),
             court: v.court || undefined,
             title: verifiedJudgmentTitle(v) || undefined,
             summary: ((j as any).sourcePassageVerified && (j as any).judgmentId===v.id ? String(j.summary||'') : extractSubstantiveSummary(v.opening||'')) || undefined,
@@ -24259,7 +24259,7 @@ Focus searches on: Pakistan Law Site (pakistanlawsite.com), Supreme Court of Pak
         // Citation is real, but the title and summary describe another case.
         mapped.push({
           id: v.id,
-          citation: v.citation,
+          citation: verifiedJudgmentCitation(v),
           verified: false,
           textIntegrity: check.textIntegrity,
           belongsTo: check.belongsTo,
